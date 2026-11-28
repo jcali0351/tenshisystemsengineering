@@ -66,6 +66,14 @@ def test_everything():
         finally:
             bad.unlink()
 
+        # Servers whose users table also has a site_id column (older set-ups): these screens still open
+        try:
+            db.run("ALTER TABLE users ADD COLUMN site_id INTEGER")
+        except Exception:
+            pass
+        for path in ["/business", "/deployments", ""]:
+            assert c.get(f"/sites/{sid}{path}").status_code == 200, path
+
         # Media Center: bulk upload, a bad file is refused, details, crop, bulk tag
         r = c.post(f"/api/sites/{sid}/media", files=[("files", ("dish.jpg", photo(), "image/jpeg")), ("files", ("room.jpg", photo(color=(200, 60, 40)), "image/jpeg")),
                                                      ("files", ("virus.jpg", b"MZ not a picture", "image/jpeg"))], headers=H)

@@ -652,7 +652,7 @@ def business_page(request: Request, site_id: int):
         profile = prof.with_defaults({})
     profile.setdefault("locations", [])
     revisions = db.all("SELECT r.id, r.created_at, u.name AS user_name FROM profile_revisions r LEFT JOIN users u ON u.id = r.user_id "
-                       "WHERE site_id = ? ORDER BY r.id DESC LIMIT 10", site_id)
+                       "WHERE r.site_id = ? ORDER BY r.id DESC LIMIT 10", site_id)
     return show("business.html", request, user, site=site, section="business", form=form, profile=profile,
                 used_count=len(used), revisions=revisions)
 
@@ -1459,7 +1459,7 @@ def leads_csv(request: Request, site_id: int):
 def deployments_page(request: Request, site_id: int):
     user = page_user(request)
     site = site_or_404(site_id)
-    builds = db.all("SELECT b.*, u.name AS user_name FROM builds b LEFT JOIN users u ON u.id = b.user_id WHERE site_id = ? ORDER BY b.id DESC LIMIT 30", site_id)
+    builds = db.all("SELECT b.*, u.name AS user_name FROM builds b LEFT JOIN users u ON u.id = b.user_id WHERE b.site_id = ? ORDER BY b.id DESC LIMIT 30", site_id)
     backups = db.all("SELECT * FROM backups WHERE site_id = ? ORDER BY id DESC LIMIT 20", site_id)
     return show("deployments.html", request, user, site=site, section="deployments", builds=builds, backups=backups,
                 health=sites.health(site_id))
