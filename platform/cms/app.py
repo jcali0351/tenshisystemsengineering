@@ -21,6 +21,7 @@ import mimetypes
 import re
 import threading
 import time
+import traceback
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -263,6 +264,25 @@ def api_user(request: Request, admin=False):
 @app.exception_handler(chrome.ChromeError)
 async def friendly_errors(request, error):
     return JSONResponse({"error": str(error)}, status_code=400)
+
+
+@app.exception_handler(Exception)
+async def crash_page(request, error):
+    """An unexpected error: logged in full on the server (journalctl -u tenshi-cms); admins see what broke, others a plain page."""
+    traceback.print_exception(type(error), error, error.__traceback__)
+    try:
+        user = current_user(request)
+    except Exception:
+        user = None
+    detail = f"{type(error).__name__}: {error}" if user and user.get("role") == "admin" else ""
+    if request.url.path.startswith("/api/"):
+        return JSONResponse({"error": "Something went wrong on the server." + (f" ({detail})" if detail else "")}, status_code=500)
+    return HTMLResponse("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
+                        "<title>Something went wrong</title><body style='font:17px/1.5 system-ui;margin:0;padding:32px 20px;"
+                        "background:#160c28;color:#f3eefc'><h1 style='font-size:1.4rem'>Something went wrong</h1>"
+                        "<p>This screen hit an error. The details are in the server log.</p>"
+                        + (f"<pre style='white-space:pre-wrap;background:#24153d;padding:12px;border-radius:8px'>{escape(detail)}</pre>" if detail else "")
+                        + "<p><a style='color:#a3e635' href='javascript:history.back()'>Go back</a></p>", status_code=500)
 
 
 def show(name, request, user, **ctx):
@@ -620,8 +640,16 @@ def business_form(template_id):
 def business_page(request: Request, site_id: int):
     user = page_user(request)
     site = site_or_404(site_id)
-    form, used = business_form(site["template_id"])
-    profile = prof.with_defaults(db.j(site["profile_json"]))
+    try:
+        form, used = business_form(site["template_id"])
+    except Exception:            # the template's fields couldn't be read: still open the page with the standard fields
+        traceback.print_exc()
+        form, used = tforms.build_form(scanner.tidy(STANDARD_FIELDS), BUSINESS_LABELS), []
+    try:
+        profile = prof.with_defaults(db.j(site["profile_json"]) or {})
+    except Exception:            # a damaged saved profile: show the empty form rather than an error page
+        traceback.print_exc()
+        profile = prof.with_defaults({})
     profile.setdefault("locations", [])
     revisions = db.all("SELECT r.id, r.created_at, u.name AS user_name FROM profile_revisions r LEFT JOIN users u ON u.id = r.user_id "
                        "WHERE site_id = ? ORDER BY r.id DESC LIMIT 10", site_id)

@@ -43,7 +43,10 @@ def scan_folder(folder):
     env = Environment()
     found = set()
     for file in sorted(Path(folder).rglob("*.j2")):          # every template, including sub-folders like blocks/
-        found |= scan_source(file.read_text(encoding="utf-8"), env)
+        try:
+            found |= scan_source(file.read_text(encoding="utf-8"), env)
+        except Exception:                                    # one unreadable or half-edited file must not break the
+            continue                                         # Business data form; the other files still count
     return tidy(found)
 
 

@@ -57,6 +57,15 @@ def test_everything():
         for path in ["", "/pages", "/business", "/media", "/portfolio", "/galleries", "/leads", "/deployments", "/export", "/settings"]:
             assert c.get(f"/sites/{sid}{path}").status_code == 200, path
 
+        # A broken template file doesn't stop the Business data screen from opening
+        from cms import templates as _tpl
+        bad = _tpl.current_dir("restaurant") / "zz-broken.j2"
+        bad.write_text("{% if company.name %} never closed", encoding="utf-8")
+        try:
+            assert c.get(f"/sites/{sid}/business").status_code == 200
+        finally:
+            bad.unlink()
+
         # Media Center: bulk upload, a bad file is refused, details, crop, bulk tag
         r = c.post(f"/api/sites/{sid}/media", files=[("files", ("dish.jpg", photo(), "image/jpeg")), ("files", ("room.jpg", photo(color=(200, 60, 40)), "image/jpeg")),
                                                      ("files", ("virus.jpg", b"MZ not a picture", "image/jpeg"))], headers=H)
