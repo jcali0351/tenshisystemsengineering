@@ -234,3 +234,23 @@ dialog.wide { width: min(1100px, calc(100vw - 24px)); }
   .media-layout { grid-template-columns: 1fr; }
 }
 @media (max-width: 620px) { .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; } .content { padding: 16px; } .topbar { padding: 12px 16px; } }
+
+/* Phones: top bar stays on one tidy row (menu · title · action) and the site link is cut with "…" instead of wrapping */
+@media (max-width: 760px) {
+  .topbar { gap: 10px; }
+  .topbar > div { flex: 1; min-width: 0; }
+  .topbar .spacer { display: none; }
+  .topbar h1 { font-size: 1.1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .crumb { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .topbar > .btn:not(.menu-toggle) { padding: 6px 12px; min-height: 34px; font-size: .85rem; flex: none; }
+  .card { padding: 14px; }
+  /* Page list: name on its own line, the buttons in an even row underneath (never on top of the name) */
+  .sortable li { flex-wrap: wrap; align-items: flex-start; gap: 8px; padding: 12px; }
+  .sortable li .grip { flex: none; padding-top: 3px; }
+  .sortable li .bname { flex: 1 1 0; }
+  .sortable li .bname b { display: block; font-size: 1rem; overflow-wrap: anywhere; }
+  .sortable li .bname .badge { margin-top: 4px; display: inline-block; }
+  .sortable li .bname small { white-space: normal; margin-top: 2px; }
+  .sortable li > .btn { flex: 1 1 0; min-width: 0; min-height: 38px; padding: 6px 8px; }
+  .sortable li > .btn-primary { flex-basis: 100%; }   /* "Edit visually" gets its own full-width row */
+}
