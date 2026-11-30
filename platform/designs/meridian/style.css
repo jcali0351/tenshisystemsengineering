@@ -280,3 +280,6 @@ h2 { text-transform: uppercase; font-size: clamp(1.8rem, 3.6vw, 2.8rem); }
   .me-frame { margin: 10px 14px 24px 0; }
   .me-badge { left: 10px; top: auto; bottom: -14px; }
 }
+
+/* bold shape: the header is dark (ink), so the current and hovered menu link stays white rather than the primary colour */
+.style-bold .menu a:hover, .style-bold .menu a[aria-current="page"] { color: #fff; }

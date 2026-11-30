@@ -253,3 +253,6 @@ h2 { font-size: clamp(1.9rem, 3.8vw, 2.9rem); }
   .bl-card img { aspect-ratio: 4 / 3; }
   .bl-b2 { display: none; }
 }
+
+/* bold shape: the header is dark (ink), so the current and hovered menu link stays white rather than the primary colour */
+.style-bold .menu a:hover, .style-bold .menu a[aria-current="page"] { color: #fff; }

@@ -254,3 +254,6 @@ h3 { font-family: var(--font-body, inherit); font-weight: 700; letter-spacing: -
   .menu { top: 80px; }
   .at-figs div { border-right: 0; border-bottom: 1px solid var(--at-line); }
 }
+
+/* bold shape: the header is dark (ink), so the current and hovered menu link stays white rather than the primary colour */
+.style-bold .menu a:hover, .style-bold .menu a[aria-current="page"] { color: #fff; }

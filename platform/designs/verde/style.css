@@ -258,3 +258,6 @@ h1 { font-size: clamp(2.5rem, 5.8vw, 4.4rem); }
 }
 .ve-hero .kicker { color: var(--p); }
 .hero-background.ve-hero .kicker { color: #fff; }
+
+/* bold shape: the header is dark (ink), so the current and hovered menu link stays white rather than the primary colour */
+.style-bold .menu a:hover, .style-bold .menu a[aria-current="page"] { color: #fff; }
