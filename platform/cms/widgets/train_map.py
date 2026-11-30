@@ -17,6 +17,8 @@ Layouts: "full" (train list, search, railroad filters and a details panel beside
 
 from __future__ import annotations
 
+import re
+
 from typing import Literal
 
 from markupsafe import Markup, escape
@@ -32,6 +34,9 @@ MAP_HOSTS = ["https://tiles.openfreemap.org", "https://a.tiles.openrailwaymap.or
 SAFETY = "Watch trains from public places only. Tracks and yards are private property and dangerous."
 
 
+ATLAS_HOSTS = ["https://services.arcgis.com", "https://data.transportation.gov"]   # BTS rail lines, FRA crossings (rail atlas)
+
+
 class TrainMapConfig(BaseModel):
     model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
     heading: str = Field("", max_length=120, json_schema_extra={"label": "Heading (empty = none)"})
@@ -44,6 +49,14 @@ class TrainMapConfig(BaseModel):
     full_page: str = Field("live-map", max_length=200, json_schema_extra={
         "label": "Compact map: page with the full map (clicking a train opens it)", "type": "link"})
 
+    @field_validator("places_url")
+    @classmethod
+    def _places(cls, v):
+        v = (v or "").strip()
+        if v and not re.fullmatch(r"[a-z0-9][a-z0-9._/-]{0,150}\.json", v):
+            raise ValueError("the places file is a .json file on this site, like rail-places.json")
+        return v
+
     @field_validator("full_page")
     @classmethod
     def _link(cls, v):
@@ -53,6 +66,8 @@ class TrainMapConfig(BaseModel):
         "label": "Railroads to show at first (any of: amtrak, brightline, via, mbta, lirr, mnr)"})
     rail_lines: bool = Field(True, json_schema_extra={"label": "Show every railroad line (OpenRailwayMap) at first"})
     night: bool = Field(False, json_schema_extra={"label": "Start in the night view (dark map, glowing train trails)"})
+    atlas: bool = Field(False, json_schema_extra={"label": "Full map: rail atlas buttons (track owners, grade crossings, places)"})
+    places_url: str = Field("", max_length=200, json_schema_extra={"label": "Rail atlas: places file on this site (e.g. rail-places.json)"})
     safety_banner: bool = Field(True, json_schema_extra={"label": "Show the safety banner on the map"})
     latitude: str = Field("", max_length=20, json_schema_extra={"label": "Start at latitude (empty = the whole U.S.)"})
     longitude: str = Field("", max_length=20, json_schema_extra={"label": "Start at longitude"})
@@ -89,7 +104,8 @@ def render(block: dict, ctx: WidgetContext) -> Markup:
     at = f"{cfg.latitude},{cfg.longitude}" + (f",{cfg.zoom}" if cfg.zoom else "") if cfg.latitude and cfg.longitude else ""
     attrs = (f' data-live data-mini="{0 if full else 1}" data-ops="{escape(cfg.railroads)}"'
              f' data-rails="{1 if cfg.rail_lines else 0}" data-night="{1 if cfg.night else 0}" data-at="{escape(at)}"'
-             f' data-full="{escape(ctx.link(cfg.full_page) if cfg.full_page else "")}"')
+             f' data-full="{escape(ctx.link(cfg.full_page) if cfg.full_page else "")}"'
+             + (f' data-atlas="1" data-places="{escape(cfg.places_url)}"' if cfg.atlas and full else ""))
     head = ""
     if cfg.heading or cfg.intro:
         head = (f'<div class="wrap tm-intro">' + (f'<h2 id="tm-{uid}-h" data-edit="heading">{escape(cfg.heading)}</h2>' if cfg.heading else "")
@@ -99,7 +115,11 @@ def render(block: dict, ctx: WidgetContext) -> Markup:
                 "<p>Check your connection and reload the page.</p></div></div>")
     mapbox = (f'<div class="lv-mapwrap"><div class="lv-map" role="region" aria-label="Live map of passenger trains'
               f'{". The train list is the keyboard alternative." if full else ""}"></div>{banner}'
-              + ('<div class="lv-mapbtns"><button type="button" class="lv-rails" aria-pressed="true">Rail lines</button><button type="button" class="lv-night-btn" aria-pressed="false">Night view</button></div>' if full else "")
+              + ('<div class="lv-mapbtns"><button type="button" class="lv-rails" aria-pressed="true">Rail lines</button><button type="button" class="lv-night-btn" aria-pressed="false">Night view</button>' + ('<button type="button" data-atlas-layer="owners" aria-pressed="false">Track owners</button>'
+                    '<button type="button" data-atlas-layer="xings" aria-pressed="false">Crossings</button>'
+                    + ('<button type="button" data-atlas-layer="places" aria-pressed="false">Places</button>' if cfg.places_url else "")
+                    if cfg.atlas else "") + '</div>'
+              + ('<p class="lv-atlas-note" hidden></p><p class="lv-legend lv-legend-xings" hidden><i style="background:#2E7D32"></i>gates <i style="background:#F4B400"></i>lights only <i style="background:#C62828"></i>signs only</p>' if cfg.atlas else "") + '' if full else "")
               + f"{fallback}</div>")
     if full:
         side = ('<aside class="lv-side" aria-label="Trains"><div class="lv-head">'
@@ -129,7 +149,7 @@ register(Widget(
     about="Amtrak, Brightline, VIA Rail, MBTA, LIRR and Metro-North trains moving on a map in real time, from the railroads' public feeds.",
     config=TrainMapConfig, render=render,
     assets=["maplibre-gl.css", "train-map.css", "maplibre-gl.js", "train-map.js"],
-    csp={"connect-src": FEEDS + MAP_HOSTS, "img-src": MAP_HOSTS, "worker-src": ["'self'", "blob:"], "child-src": ["blob:"]},
+    csp={"connect-src": FEEDS + MAP_HOSTS + ATLAS_HOSTS, "img-src": MAP_HOSTS, "worker-src": ["'self'", "blob:"], "child-src": ["blob:"]},
     hint="No key needed. Train positions come straight from the railroads' public feeds to the visitor's browser. "
          "Freight railroads don't publish positions, so only passenger trains appear.",
 ))

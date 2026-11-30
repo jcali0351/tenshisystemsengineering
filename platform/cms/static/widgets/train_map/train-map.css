@@ -105,3 +105,10 @@
 .tm-live.lv-night .lv-map { background: #070B14; }
 .tm-live.lv-night .lv-mapbtns button { background: #111827; color: #E5E9F0; border-color: #2B3548; }
 .tm-live.lv-night .lv-mapbtns button[aria-pressed="true"] { background: #C4A35A; border-color: #C4A35A; color: #111; }
+
+/* rail atlas */
+.tm-live .lv-mapbtns { flex-wrap: wrap; max-width: calc(100% - 70px); }
+.tm-live .lv-atlas-note { position: absolute; left: 10px; bottom: 80px; z-index: 3; margin: 0; padding: 6px 10px; border-radius: 4px; background: rgba(28,43,58,.88); color: #fff; font-size: .82rem; }
+.tm-live .lv-legend { position: absolute; right: 10px; bottom: 34px; z-index: 3; margin: 0; padding: 6px 10px; border-radius: 4px; background: rgba(255,255,255,.94); font-size: .78rem; display: flex; gap: 6px; align-items: center; }
+.tm-live .lv-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-left: 6px; }
+.tm-live .lv-legend[hidden], .tm-live .lv-atlas-note[hidden] { display: none; }

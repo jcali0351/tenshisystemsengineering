@@ -10,6 +10,8 @@
  * Markup (drawn by train_map.py): <div class="live" data-live data-mini data-ops data-rails data-at data-full>.
  * Deep links on the full map: ?t=<train key>, ?at=lat,lng,zoom, ?op=amtrak,mbta (operators to show), ?night=1.
  * Trails: each train leaves a fading line of its last positions (kept in the page, up to 90 minutes), in its railroad's colour.
+ * Rail atlas (data-atlas="1"): switchable layers for track owners (BTS North American Rail Network, read by view), grade crossings
+ *   (FRA crossing inventory, read by view) and the site's own places (data-places, a JSON file with stations, museums and reporting marks).
  * Night view (the full map's Night button, remembered in localStorage "ot-night"): the base map goes dark and the trails glow.
  */
 (function () {
@@ -504,6 +506,109 @@
     paint("station-labels", "text-color", on ? "#9AA6BD" : undefined); paint("station-labels", "text-halo-color", on ? "#070B14" : undefined);
     paint("train-labels", "text-color", on ? "#F2F5FA" : undefined); paint("train-labels", "text-halo-color", on ? "#070B14" : undefined);
     var b = root.querySelector(".lv-night-btn"); if (b) b.setAttribute("aria-pressed", String(on));
+  }
+
+
+  // ---------- rail atlas layers (full map with data-atlas="1"): track owners, grade crossings, places ----------
+  var ATLAS = !MINI && root.getAttribute("data-atlas") === "1";
+  var NARN = "https://services.arcgis.com/xOi1kZaI0eWDREZv/arcgis/rest/services/NTAD_North_American_Rail_Network_Lines/FeatureServer/0/query";
+  var XING = "https://data.transportation.gov/resource/m2f8-22s6.json";
+  var atlasOn = { owners: false, xings: false, places: false }, placesData = null, marks = {}, atlasTimer = null, popup = null;
+  var OWNER_COLORS = { BNSF: "#F26A21", UP: "#C8102E", CSXT: "#0B3D91", NS: "#000000", CN: "#E31837", CPKC: "#B5121B", CP: "#B5121B", KCS: "#4E9A06", AMTK: "#1F6FB2" };
+  function ownerColor(m) {
+    if (OWNER_COLORS[m]) return OWNER_COLORS[m];
+    var h = 0; for (var i = 0; i < (m || "").length; i++) h = (h * 31 + m.charCodeAt(i)) % 360;
+    return "hsl(" + h + ",55%,45%)";
+  }
+  function atlasLayers() {
+    if (!ATLAS || !ready || map.getSource("narn")) return;
+    var before = "trail-glow";
+    map.addSource("narn", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+    map.addLayer({ id: "narn", type: "line", source: "narn", layout: { visibility: "none", "line-cap": "round" },
+      paint: { "line-color": ["get", "color"], "line-width": ["interpolate", ["linear"], ["zoom"], 9, 2, 14, 5], "line-opacity": 0.85 } }, before);
+    map.addSource("xings", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+    map.addLayer({ id: "xings", type: "circle", source: "xings", layout: { visibility: "none" },
+      paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 12, 3.5, 16, 7], "circle-color": ["get", "color"], "circle-stroke-color": "#fff", "circle-stroke-width": 1.5 } }, before);
+    map.addSource("places", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+    map.addLayer({ id: "places", type: "circle", source: "places", layout: { visibility: "none" },
+      paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 3, 3, 10, 6], "circle-color": ["get", "color"], "circle-stroke-color": "#fff", "circle-stroke-width": 1.5 } }, before);
+    ["narn", "xings", "places"].forEach(function (l) {
+      map.on("mouseenter", l, function () { map.getCanvas().style.cursor = "pointer"; });
+      map.on("mouseleave", l, function () { map.getCanvas().style.cursor = ""; });
+    });
+    map.on("click", "places", function (e) { var p = e.features[0].properties; pop(e.lngLat, "<b>" + esc(p.name) + "</b><br><span class=\"small\">" + esc(p.kind) + "</span>" + (p.link ? '<br><a href="' + esc(p.link) + '">Open the record</a>' : "")); });
+    map.on("click", "xings", function (e) {
+      var c = JSON.parse(e.features[0].properties.raw);
+      var trains = (+c.totaldaylightthrutrains || 0) + (+c.totalnighttimethrutrains || 0);
+      pop(e.lngLat, "<b>Crossing " + esc(c.crossingid) + "</b><br>" + esc(c.street || c.highwayname || "") + "<br><span class=\"small\">" + esc(c.railroadname || "") +
+        (c.railroadsubdivision && !/^#N/.test(c.railroadsubdivision) ? " · " + esc(c.railroadsubdivision) + " Sub" : "") + "<br>" + trains + " through trains a day" +
+        (+c.maximumtimetablespeed ? " · up to " + (+c.maximumtimetablespeed) + " mph" : "") + "</span>" +
+        (c.url && c.url.url ? '<br><a href="' + esc(c.url.url) + '" target="_blank" rel="noopener">FRA record</a>' : ""));
+    });
+    map.on("click", "narn", function (e) {
+      if (map.queryRenderedFeatures(e.point, { layers: ["trains", "xings", "places"] }).length) return;
+      var p = e.features[0].properties, owners = [p.RROWNER1, p.RROWNER2, p.RROWNER3].filter(Boolean), rights = [];
+      for (var i = 1; i <= 9; i++) if (p["TRKRGHTS" + i]) rights.push(p["TRKRGHTS" + i]);
+      var name = function (m) { var r = marks[m]; return r ? (r.link ? '<a href="' + esc(r.link) + '">' + esc(r.name) + "</a>" : esc(r.name)) + " (" + esc(m) + ")" : esc(m); };
+      pop(e.lngLat, "<b>" + owners.map(name).join(", ") + "</b>" + (p.SUBDIV ? "<br>" + esc(p.SUBDIV.replace(/\b\w+/g, function (w) { return w[0] + w.slice(1).toLowerCase(); })) + " Subdivision" : "") +
+        (p.DIVISION ? " · " + esc(p.DIVISION) + " Division" : "") + (rights.length ? "<br><span class=\"small\">Trackage rights: " + rights.map(name).join(", ") + "</span>" : "") +
+        (p.YARDNAME ? "<br><span class=\"small\">Yard: " + esc(p.YARDNAME) + "</span>" : "") + "<br><span class=\"small\">Source: BTS North American Rail Network</span>");
+    });
+    var pu = root.getAttribute("data-places");
+    if (pu) fetch(pu).then(function (r) { return r.json(); }).then(function (d) {
+      placesData = d; marks = d.marks || {};
+      var COL = { Station: "#1C2B3A", Museum: "#8E3B46", "Heritage railway": "#2E7D32", "Spotting location": "#F47F00" };
+      map.getSource("places").setData({ type: "FeatureCollection", features: (d.places || []).map(function (p) {
+        return { type: "Feature", geometry: { type: "Point", coordinates: [p[3], p[2]] }, properties: { kind: p[0], name: p[1], link: p[4] || "", color: COL[p[0]] || "#555" } }; }) });
+    }).catch(function () { /* no places file */ });
+  }
+  function pop(ll, html) {
+    if (popup) popup.remove();
+    popup = new maplibregl.Popup({ closeButton: true, maxWidth: "280px" }).setLngLat(ll).setHTML('<div class="lv-pop">' + html + "</div>").addTo(map);
+  }
+  function atlasRefresh() {
+    clearTimeout(atlasTimer);
+    atlasTimer = setTimeout(function () {
+      var z = map.getZoom(), b = map.getBounds(), note = root.querySelector(".lv-atlas-note"), msgs = [];
+      if (atlasOn.owners) {
+        if (z < 9) { map.getSource("narn").setData({ type: "FeatureCollection", features: [] }); msgs.push("Zoom in to see who owns the track"); }
+        else {
+          var env = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map(function (v) { return v.toFixed(4); }).join(",");
+          fetch(NARN + "?where=1%3D1&geometry=" + env + "&geometryType=esriGeometryEnvelope&inSR=4326&spatialRel=esriSpatialRelIntersects&outFields=RROWNER1,RROWNER2,RROWNER3,TRKRGHTS1,TRKRGHTS2,TRKRGHTS3,TRKRGHTS4,TRKRGHTS5,TRKRGHTS6,TRKRGHTS7,TRKRGHTS8,TRKRGHTS9,SUBDIV,DIVISION,YARDNAME&outSR=4326&resultRecordCount=4000&f=geojson")
+            .then(function (r) { return r.json(); }).then(function (d) {
+              (d.features || []).forEach(function (f) { f.properties.color = ownerColor(f.properties.RROWNER1); });
+              map.getSource("narn").setData(d);
+            }).catch(function () {});
+        }
+      }
+      if (atlasOn.xings) {
+        if (z < 12) { map.getSource("xings").setData({ type: "FeatureCollection", features: [] }); msgs.push("Zoom in close to see grade crossings"); }
+        else {
+          // the inventory keeps coordinates as text: match the 0.1-degree prefixes the view covers
+          var bins = function (a, c) { var out = []; for (var v = Math.trunc(a * 10) / 10; v <= Math.trunc(c * 10) / 10 + 1e-9 && out.length < 4; v += 0.1) out.push(v.toFixed(1)); return out; };
+          var like = function (col, a, c) { return "(" + bins(a, c).map(function (x) { return col + " like '" + x + "%'"; }).join(" OR ") + ")"; };
+          var w = "crossingclosed='No' AND crossingposition='At Grade' AND " + like("latitude", b.getSouth(), b.getNorth()) + " AND " + like("longitude", Math.min(b.getWest(), b.getEast()), Math.max(b.getWest(), b.getEast()));
+          fetch(XING + "?$limit=2000&$where=" + encodeURIComponent(w)).then(function (r) { return r.json(); }).then(function (rows) {
+            map.getSource("xings").setData({ type: "FeatureCollection", features: rows.filter(function (c) { return +c.latitude && +c.longitude && b.contains([+c.longitude, +c.latitude]); }).map(function (c) {
+              var gates = +c.countroadwaygatearms || 0, lights = +c.countflashinglightpair || 0;
+              return { type: "Feature", geometry: { type: "Point", coordinates: [+c.longitude, +c.latitude] }, properties: { color: gates ? "#2E7D32" : lights ? "#F4B400" : "#C62828", raw: JSON.stringify(c) } }; }) });
+          }).catch(function () {});
+        }
+      }
+      if (note) { note.textContent = msgs.join(" · "); note.hidden = !msgs.length; }
+    }, 350);
+  }
+  function setAtlas(k, on) {
+    atlasLayers(); atlasOn[k] = on;
+    map.setLayoutProperty({ owners: "narn", xings: "xings", places: "places" }[k], "visibility", on ? "visible" : "none");
+    var btn = root.querySelector('[data-atlas-layer="' + k + '"]'); if (btn) btn.setAttribute("aria-pressed", String(on));
+    var leg = root.querySelector(".lv-legend-" + k); if (leg) leg.hidden = !on;
+    atlasRefresh();
+  }
+  if (ATLAS) {
+    map.on("moveend", function () { if (atlasOn.owners || atlasOn.xings) atlasRefresh(); });
+    map.on("load", function () { atlasLayers(); });
+    root.addEventListener("click", function (e) { var b = e.target.closest("[data-atlas-layer]"); if (b) setAtlas(b.getAttribute("data-atlas-layer"), b.getAttribute("aria-pressed") !== "true"); });
   }
 
   // ---------- events ----------

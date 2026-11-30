@@ -88,3 +88,14 @@ def test_night_view_button_and_start_option(cms):
     _put(c, sid, "about", [{"id": "t1", "type": "train_map", "data": {"layout": "compact", "night": True}}])
     html = c.get(f"/sites/{sid}/preview/about").text
     assert 'data-night="1"' in html and "lv-night-btn" not in html        # the compact map has no buttons; it starts dark
+
+
+def test_rail_atlas_buttons_and_places_file(cms):
+    c, sid = cms
+    _put(c, sid, "about", [{"id": "t1", "type": "train_map", "data": {"atlas": True, "places_url": "rail-places.json"}}])
+    html = c.get(f"/sites/{sid}/preview/about").text
+    assert 'data-atlas="1"' in html and 'data-places="rail-places.json"' in html
+    assert 'data-atlas-layer="owners"' in html and 'data-atlas-layer="xings"' in html and 'data-atlas-layer="places"' in html
+    assert _put(c, sid, "about", [{"id": "t1", "type": "train_map", "data": {"atlas": True, "places_url": "https://evil.example/x.json"}}]).status_code == 400
+    _put(c, sid, "about", [{"id": "t1", "type": "train_map", "data": {}}])
+    assert "data-atlas" not in c.get(f"/sites/{sid}/preview/about").text
