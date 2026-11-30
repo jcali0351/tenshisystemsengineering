@@ -368,7 +368,8 @@ def build_to(site, out_dir, mode="hosted"):
     for post in live_posts:
         (out / posts_mod.file_name(post)).write_text(renderer.render_post(post, menu), encoding="utf-8")
     # Modules: their own pages (events …) and files (calendar .ics …)
-    for extra in renderer.extra_pages(pages):
+    extras = renderer.extra_pages(pages)
+    for extra in extras:
         (out / f"{extra['slug']}.html").write_text(renderer.render_page(extra, menu), encoding="utf-8")
     for name, text in renderer.extra_files(pages).items():
         (out / name).write_text(text, encoding="utf-8")
@@ -386,7 +387,8 @@ def build_to(site, out_dir, mode="hosted"):
         base_url = config.site_url(site["subdomain"])
         if live_posts:
             (out / "feed.xml").write_text(posts_mod.feed_xml(site, base_url, renderer.profile), encoding="utf-8")
-        (out / "sitemap.xml").write_text(posts_mod.sitemap_xml(site, base_url, pages), encoding="utf-8")
+        # the sitemap lists the modules' own pages too (a collection's entry pages, events …), not only the editor's pages
+        (out / "sitemap.xml").write_text(posts_mod.sitemap_xml(site, base_url, pages + [x for x in extras if x.get("slug")]), encoding="utf-8")
         if not (out / "robots.txt").exists():
             (out / "robots.txt").write_text(f"User-agent: *\nAllow: /\nSitemap: {base_url}sitemap.xml\n", encoding="utf-8")
     # Self-hosted fonts the theme uses (templates.FONTS): copied in, so no page asks Google Fonts for anything
