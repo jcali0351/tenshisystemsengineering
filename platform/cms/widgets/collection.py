@@ -179,5 +179,5 @@ register(Widget(
 ))
 register(Widget(
     name="entry", label="Entry", about="One content entry on its own page.", config=EntryConfig, render=render_entry,
-    assets=["collection.css"], requires=["modkit"], hidden=True,
+    requires=["modkit", "collection"], hidden=True,     # its styles are the Collection's (static/widgets/collection/collection.css)
 ))
