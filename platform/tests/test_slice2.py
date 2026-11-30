@@ -381,3 +381,11 @@ def test_only_embed_folder_may_be_framed_elsewhere(tmp_path):
     assert "frame-ancestors 'self';" in widgets.csp_for_file(tmp_path, "about.html") + ";"
     assert "frame-ancestors 'self' https:" in widgets.csp_for_file(tmp_path, "embed/map.html")
     assert "frame-ancestors 'self' https:" not in widgets.csp_for_file(tmp_path, "embedded.html")
+
+
+
+def test_embed_file_gets_its_widgets_sources(tmp_path):
+    from cms import widgets
+    pol = widgets.csp_for_file(tmp_path, "embed/train_map.html")
+    assert "api-v3.amtraker.com" in pol and "frame-ancestors 'self' https:" in pol
+    assert "api-v3.amtraker.com" not in widgets.csp_for_file(tmp_path, "embed/railcam.html")

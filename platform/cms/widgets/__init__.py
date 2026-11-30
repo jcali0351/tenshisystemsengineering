@@ -417,7 +417,13 @@ def csp_for_file(folder: Path, rel: str, extra: dict | None = None) -> str:
         data = json.loads((Path(folder) / MANIFEST).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         data = {}
-    policy = csp_for(data.get("pages", {}).get(rel, []), extra=extra, block_sources=data.get("sources", {}).get(rel))
+    names = data.get("pages", {}).get(rel, [])
+    if rel.startswith(EMBED_DIR):
+        # embed/<widget>.html (or embed/<widget>-anything.html) gets that widget's sources, e.g. embed/train_map.html
+        w = re.match(r"([a-z][a-z0-9_]*)", rel[len(EMBED_DIR):])
+        if w and w.group(1) in REGISTRY:
+            names = list(names) + [w.group(1)]
+    policy = csp_for(names, extra=extra, block_sources=data.get("sources", {}).get(rel))
     if rel.startswith(EMBED_DIR):
         # a site's embed/ folder (template files: small read-only widgets such as a live map or a railcam, no forms or
         # sign-in) may be shown inside other websites; every other page may only be framed by the site itself
