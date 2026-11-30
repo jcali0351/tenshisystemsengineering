@@ -27,7 +27,9 @@ class SearchConfig(BaseModel):
 
 def _words(value, out):
     if isinstance(value, str):
-        if not re.fullmatch(r"\d+|https?://\S+|#[0-9a-fA-F]{3,8}|[a-z_]+", value):
+        # numbers of two or more digits are kept (road numbers, model numbers, years); single digits, links,
+        # colours and bare keys are not
+        if not re.fullmatch(r"\d|https?://\S+|#[0-9a-fA-F]{3,8}|[a-z_]+", value):
             out.append(TAG.sub(" ", value))
     elif isinstance(value, dict):
         for k, v in value.items():
@@ -55,7 +57,7 @@ def index(site_id, pages) -> list[dict]:
             for e in ct.entries(t["id"], published_only=True):
                 parts = []
                 _words(e["data"], parts)
-                out.append({"t": e["title"], "s": ct.page_slug(t, e), "k": t["singular"], "x": _text(parts, 1500)})
+                out.append({"t": e["title"], "s": ct.page_slug(t, e), "k": t["singular"], "x": _text(parts, 700)})   # short: sites can have thousands
     return out
 
 

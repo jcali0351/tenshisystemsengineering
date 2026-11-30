@@ -246,6 +246,7 @@ def test_content_types_collection_and_search(admin):
     import json
     idx = json.loads((folder / "search.json").read_text(encoding="utf-8"))
     assert any(i["t"] == "JD 4020" for i in idx) and all(i["t"] != "Secret draft" for i in idx)
+    assert "1967" in next(i["x"] for i in idx if i["t"] == "JD 4020")      # numbers are searchable
     assert (folder / "widgets" / "search" / "search.js").is_file()
     # deleting an entry goes to the Trash; deleting the type removes it
     c.delete(f"/api/entries/{e1['id']}", headers=H)
