@@ -1,0 +1,80 @@
+"""
+The Live train map widget (widgets/train_map.py): both layouts draw, settings are checked, and the railroads' feed and
+map hosts reach the Content-Security-Policy only on pages that have the block. Throw-away data folder, like the others.
+"""
+
+import os
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+os.environ.setdefault("TENSHI_DATA", tempfile.mkdtemp(prefix="tenshi-test-"))
+
+import pytest  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+from cms import auth, db, render, sites, templates, widgets  # noqa: E402
+from cms.app import app  # noqa: E402
+
+H = {"X-Tenshi": "1"}
+
+
+def _login(c, email, password):
+    r = c.post("/login", data={"email": email, "password": password, "next": "/"}, follow_redirects=False)
+    assert r.status_code == 303, r.text
+
+
+@pytest.fixture(scope="module")
+def cms():
+    with TestClient(app) as c:
+        if not db.one("SELECT id FROM users WHERE email = ?", "tm-admin@example.com"):
+            auth.create_user("tm-admin@example.com", "tm-admin", "correct-horse-9", "admin")
+        _login(c, "tm-admin@example.com", "correct-horse-9")
+        tpl = templates.all_templates()[0]["id"]
+        sid = c.post("/api/sites", json={"name": "Train Map Railway", "template": tpl}, headers=H).json()["site"]["id"]
+        yield c, sid
+
+
+def _put(c, sid, slug, blocks):
+    page = db.one("SELECT * FROM pages WHERE site_id = ? AND slug = ?", sid, slug)
+    return c.patch(f"/api/pages/{page['id']}", json={"blocks": blocks}, headers=H)
+
+
+def test_full_and_compact_layouts(cms):
+    c, sid = cms
+    assert "train_map" in widgets.REGISTRY
+    r = _put(c, sid, "about", [{"id": "t1", "type": "train_map", "data": {"heading": "Trains now", "railroads": "amtrak, MBTA, nope"}}])
+    assert r.status_code == 200, r.text
+    html = c.get(f"/sites/{sid}/preview/about").text
+    assert "data-live" in html and 'data-mini="0"' in html and 'data-ops="amtrak,mbta"' in html
+    assert "lv-list" in html and "Rail lines" in html and "Trains now" in html
+    assert "maplibre-gl.js" in html and "train-map.js" in html and "train-map.css" in html
+    assert html.index("maplibre-gl.js") < html.index("train-map.js")          # the library loads first
+    _put(c, sid, "about", [{"id": "t1", "type": "train_map", "data": {"layout": "compact", "full_page": "contact", "safety_banner": False}}])
+    html = c.get(f"/sites/{sid}/preview/about").text
+    assert 'data-mini="1"' in html and "lv-list" not in html and "tm-badge" in html and "lv-banner" not in html
+
+
+def test_settings_are_checked(cms):
+    c, sid = cms
+    assert _put(c, sid, "about", [{"id": "t1", "type": "train_map", "data": {"latitude": "123"}}]).status_code == 400
+    assert _put(c, sid, "about", [{"id": "t1", "type": "train_map", "data": {"full_page": "javascript:alert(1)"}}]).status_code == 400
+    r = _put(c, sid, "about", [{"id": "t1", "type": "train_map", "data": {"latitude": "40.75", "longitude": "-73.99", "zoom": "9", "railroads": ""}}])
+    assert r.status_code == 200, r.text
+    html = c.get(f"/sites/{sid}/preview/about").text
+    assert 'data-at="40.75,-73.99,9"' in html and 'data-ops="amtrak,brightline,via,mbta,lirr,mnr"' in html
+
+
+def test_feed_hosts_only_on_train_map_pages(cms, tmp_path):
+    c, sid = cms
+    _put(c, sid, "index", [{"id": "h1", "type": "text", "data": {"heading": "Hi", "body": "Hello"}}])
+    _put(c, sid, "about", [{"id": "t1", "type": "train_map", "data": {}}])
+    render.build_to(sites.get(sid), tmp_path)
+    home, about = (widgets.csp_for_file(tmp_path, f) for f in ("index.html", "about.html"))
+    assert "amtraker" not in home and "openfreemap" not in home
+    connect = about.split("connect-src")[1].split(";")[0]
+    for host in ("https://api-v3.amtraker.com", "https://api-v3.mbta.com", "https://api-endpoint.mta.info", "https://tiles.openfreemap.org"):
+        assert host in connect
+    assert "blob:" in about.split("worker-src")[1].split(";")[0]
+    assert (tmp_path / "widgets" / "train_map" / "maplibre-gl.js").exists() or any(tmp_path.rglob("maplibre-gl.js"))
