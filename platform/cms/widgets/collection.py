@@ -7,6 +7,8 @@ type has "Each entry gets its own page" switched on.
 
 from __future__ import annotations
 
+import re
+
 from typing import Literal
 
 from markupsafe import Markup, escape
@@ -29,6 +31,7 @@ class CollectionConfig(BaseModel):
     limit: int = Field(0, ge=0, le=500, json_schema_extra={"label": "Show at most (0 = all)"})
     filters: bool = Field(True, json_schema_extra={"label": "Filter buttons (for list fields marked as filters)"})
     search: bool = Field(False, json_schema_extra={"label": "Search box"})
+    with_picture: bool = Field(False, json_schema_extra={"label": "Only entries with a picture"})
 
 
 class EntryConfig(BaseModel):
@@ -64,8 +67,24 @@ def _image(t, e, ctx, size=800):
     return "", ""
 
 
+IMAGE_LINK = re.compile(r"commons\.wikimedia\.org/wiki/File:|\.(jpe?g|png|webp|gif|avif)(\?|$)", re.I)
+
+
+def has_picture(t, e) -> bool:
+    """An entry has a picture: a Picture field is filled in, or a link field points to a picture (e.g. a Commons file)."""
+    for f in t["fields"]:
+        v = e["data"].get(f["name"])
+        if f["type"] == "media" and v:
+            return True
+        if f["type"] == "link" and isinstance(v, str) and IMAGE_LINK.search(v):
+            return True
+    return False
+
+
 def _rows(cfg, t):
     rows = ct.entries(t["id"], published_only=True)
+    if cfg.with_picture:
+        rows = [r for r in rows if has_picture(t, r)]
     if cfg.sort == "newest":
         rows.sort(key=lambda r: r["created_at"], reverse=True)
     elif cfg.sort == "title":

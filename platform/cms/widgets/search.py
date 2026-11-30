@@ -23,6 +23,7 @@ class SearchConfig(BaseModel):
     heading: str = Field("Search", max_length=120, json_schema_extra={"label": "Heading (empty = none)"})
     placeholder: str = Field("What are you looking for?", max_length=80, json_schema_extra={"label": "Text in the box"})
     limit: int = Field(20, ge=5, le=100, json_schema_extra={"label": "Show at most (results)"})
+    with_picture: bool = Field(False, json_schema_extra={"label": "Entries only when they have a picture"})
 
 
 def _words(value, out):
@@ -44,7 +45,8 @@ def _text(parts, n=3000):
     return re.sub(r"\s+", " ", " ".join(parts)).strip()[:n]
 
 
-def index(site_id, pages) -> list[dict]:
+def index(site_id, pages, with_picture=False) -> list[dict]:
+    from .collection import has_picture
     out = []
     for p in pages:
         parts = []
@@ -55,6 +57,8 @@ def index(site_id, pages) -> list[dict]:
     for t in ct.types(site_id):
         if t["detail_pages"]:
             for e in ct.entries(t["id"], published_only=True):
+                if with_picture and not has_picture(t, e):
+                    continue
                 parts = []
                 _words(e["data"], parts)
                 out.append({"t": e["title"], "s": ct.page_slug(t, e), "k": t["singular"], "x": _text(parts, 700)})   # short: sites can have thousands
@@ -65,7 +69,8 @@ def extra_files(renderer, pages) -> dict[str, str]:
     site_id = renderer.site.get("id")
     if not site_id or not any('"type": "search"' in (p.get("blocks_json") or "") for p in pages):
         return {}
-    return {"search.json": json.dumps(index(site_id, pages), ensure_ascii=False, separators=(",", ":"))}
+    pics = any('"with_picture": true' in (p.get("blocks_json") or "") and '"type": "search"' in (p.get("blocks_json") or "") for p in pages)
+    return {"search.json": json.dumps(index(site_id, pages, with_picture=pics), ensure_ascii=False, separators=(",", ":"))}
 
 
 def render(block: dict, ctx: WidgetContext) -> Markup:

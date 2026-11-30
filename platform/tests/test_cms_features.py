@@ -381,3 +381,12 @@ def test_scheduled_page_publishes_itself(admin):
     folder, _ = sites.live_folder(sites.get(sid)["subdomain"])
     assert (folder / f"{slug}.html").exists()
     assert sid not in scheduler.due()
+
+
+def test_has_picture_for_only_with_picture_lists():
+    from cms.widgets.collection import has_picture
+    t = {"fields": [{"name": "picture", "type": "media"}, {"name": "photo", "type": "link"}, {"name": "site", "type": "link"}]}
+    assert has_picture(t, {"data": {"picture": 12}})
+    assert has_picture(t, {"data": {"photo": "https://commons.wikimedia.org/wiki/File:Big_Boy.jpg"}})
+    assert not has_picture(t, {"data": {"site": "https://example.com/about"}})
+    assert not has_picture(t, {"data": {}})
