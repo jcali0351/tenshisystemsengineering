@@ -2,6 +2,8 @@
  *
  * Everything here runs in the visitor's browser and reads the operators' public feeds directly:
  *   Amtrak, Brightline and VIA Rail  via the open Amtraker API (api-v3.amtraker.com), every 60 s
+ *   Finland (every running train)    via Fintraffic's open Digitraffic GraphQL (CC BY 4.0), every 30 s
+ *   Norway (every train)             via Entur's open vehicle feed (NLOD), every 30 s
  *   SEPTA Regional Rail              via this site's relay (__w/train_map/septa, TrainView, shared for 30 s)
  *   MBTA Commuter Rail               via the MBTA V3 API (no key, 20 requests a minute per visitor), every 30 s
  *   Long Island Rail Road, Metro-North via the MTA's GTFS-realtime feeds (protocol buffers, decoded below), every 30 s
@@ -31,6 +33,8 @@
     via: { name: "VIA Rail (Canada)", color: "#8E3B46", feed: "amtraker" },
     mbta: { name: "MBTA Commuter Rail", color: "#80276C", feed: "mbta" },
     septa: { name: "SEPTA Regional Rail", color: "#45637A", feed: "septa" },
+    finland: { name: "Trains in Finland", color: "#00A651", feed: "finland" },
+    norway: { name: "Trains in Norway", color: "#C8102E", feed: "norway" },
     lirr: { name: "Long Island Rail Road", color: "#00985F", feed: "mta" },
     mnr: { name: "Metro-North Railroad", color: "#1B8A8F", feed: "mta" },
   };
@@ -163,6 +167,57 @@
     });
   }
 
+  // Finland: every running train, from Fintraffic's open Digitraffic GraphQL (CC BY 4.0), every 30 s.
+  // Shunting moves and positions older than 10 minutes are left out.
+  var FI_Q = "{ currentlyRunningTrains { trainNumber commuterLineid trainType { name trainCategory { name } } operator { shortCode } " +
+    "trainLocations(orderBy: {timestamp: DESCENDING}, take: 1) { speed timestamp location } first: timeTableRows(take: 1) { station { name } } " +
+    "last: timeTableRows(orderBy: {scheduledTime: DESCENDING}, take: 1) { station { name } } } }";
+  function loadFinland() {
+    return fetch("https://rata.digitraffic.fi/api/v2/graphql/graphql", { method: "POST", headers: { "Content-Type": "application/json", "Digitraffic-User": "TenshiTrainMap/1.0" }, body: JSON.stringify({ query: FI_Q }) })
+      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); }).then(function (d) {
+        var now = Date.now(), seen = {};
+        (((d || {}).data || {}).currentlyRunningTrains || []).forEach(function (t) {
+          var loc = (t.trainLocations || [])[0], cat = ((t.trainType || {}).trainCategory || {}).name || "";
+          if (!loc || !loc.location || cat === "Shunting") return;
+          var at = Date.parse(loc.timestamp) || 0; if (now - at > 10 * 60000) return;
+          var key = "finland-" + t.trainNumber; seen[key] = 1;
+          var type = (t.trainType || {}).name || "", line = t.commuterLineid || "";
+          var from = (((t.first || [])[0] || {}).station || {}).name || "", to = (((t.last || [])[0] || {}).station || {}).name || "";
+          trains[key] = {
+            key: key, op: "finland", lat: loc.location[1], lon: loc.location[0], num: line || type + " " + t.trainNumber,
+            name: line ? "Commuter " + line : cat === "Cargo" ? "Freight" : (type + " " + t.trainNumber),
+            title: (line ? line + " train " : type ? type + " " : "Train ") + t.trainNumber + (cat ? " (" + cat.toLowerCase() + ")" : ""),
+            from: from, to: to, speed: typeof loc.speed === "number" ? Math.round(loc.speed / 1.609) : null, bearing: null, headingText: "",
+            statusLine: typeof loc.speed === "number" ? loc.speed + " km/h" : "", reported: at, stale: false, feed: "finland",
+            extra: ((t.operator || {}).shortCode || "").toUpperCase() + " · data: Fintraffic (CC BY 4.0)",
+          };
+        });
+        Object.keys(trains).forEach(function (k) { if (trains[k].feed === "finland" && !seen[k]) delete trains[k]; });
+      });
+  }
+
+  // Norway: every train Entur's open vehicle feed knows (Vy, SJ Nord, Go-Ahead, Flytoget...), every 30 s (NLOD licence)
+  var NO_Q = "{ vehicles(mode: RAIL) { line { publicCode lineName } vehicleId lastUpdated location { latitude longitude } bearing delay destinationName originName operator { operatorRef } } }";
+  function loadNorway() {
+    return fetch("https://api.entur.io/realtime/v2/vehicles/graphql", { method: "POST", headers: { "Content-Type": "application/json", "ET-Client-Name": "tenshisystems-trainmap" }, body: JSON.stringify({ query: NO_Q }) })
+      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); }).then(function (d) {
+        var now = Date.now(), seen = {};
+        (((d || {}).data || {}).vehicles || []).forEach(function (v) {
+          var l = v.location || {}; if (typeof l.latitude !== "number") return;
+          var at = Date.parse(v.lastUpdated) || now; if (now - at > 10 * 60000) return;
+          var key = "norway-" + v.vehicleId; seen[key] = 1;
+          var ln = v.line || {};
+          trains[key] = {
+            key: key, op: "norway", lat: l.latitude, lon: l.longitude, num: ln.publicCode || "", name: ln.lineName || "Train",
+            title: (ln.publicCode ? ln.publicCode + " " : "") + (ln.lineName || "Train"), from: v.originName || "", to: v.destinationName || "", speed: null,
+            bearing: typeof v.bearing === "number" ? v.bearing : null, headingText: "", delay: typeof v.delay === "number" ? Math.round(v.delay / 60) : null,
+            statusLine: "", reported: at, stale: false, feed: "norway", extra: "Data: Entur (NLOD)",
+          };
+        });
+        Object.keys(trains).forEach(function (k) { if (trains[k].feed === "norway" && !seen[k]) delete trains[k]; });
+      });
+  }
+
   // Minimal GTFS-realtime reader: only the fields the map needs (vehicle position, trip, label, timestamp).
   function pbRead(buf) {
     var view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength), p = 0, out = {};
@@ -219,6 +274,8 @@
     { id: "amtraker", every: 60000, fn: loadAmtraker, ops: ["amtrak", "brightline", "via"] },
     { id: "mbta", every: 30000, fn: loadMBTA, ops: ["mbta"] },
     { id: "septa", every: 30000, fn: loadSEPTA, ops: ["septa"] },
+    { id: "finland", every: 30000, fn: loadFinland, ops: ["finland"] },
+    { id: "norway", every: 30000, fn: loadNorway, ops: ["norway"] },
     { id: "mta-lirr", every: 30000, fn: function () { return loadMTA("lirr", "lirr/gtfs-lirr"); }, ops: ["lirr"] },
     { id: "mta-mnr", every: 30000, fn: function () { return loadMTA("mnr", "mnr/gtfs-mnr"); }, ops: ["mnr"] },
   ];

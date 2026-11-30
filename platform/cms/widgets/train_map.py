@@ -26,9 +26,10 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from . import Widget, WidgetContext, block_uid, register
 
-OPERATORS = ["amtrak", "brightline", "via", "mbta", "lirr", "mnr", "septa"]
+OPERATORS = ["amtrak", "brightline", "via", "mbta", "lirr", "mnr", "septa", "finland", "norway"]
 HEIGHTS = {"medium": "460px", "large": "640px", "screen": "calc(100vh - 140px)"}
-FEEDS = ["https://api-v3.amtraker.com", "https://api-v3.mbta.com", "https://api-endpoint.mta.info"]
+FEEDS = ["https://api-v3.amtraker.com", "https://api-v3.mbta.com", "https://api-endpoint.mta.info",
+         "https://rata.digitraffic.fi", "https://api.entur.io"]   # + Finland (Fintraffic Digitraffic) and Norway (Entur), both open
 MAP_HOSTS = ["https://tiles.openfreemap.org", "https://a.tiles.openrailwaymap.org", "https://b.tiles.openrailwaymap.org",
              "https://c.tiles.openrailwaymap.org"]
 SAFETY = "Watch trains from public places only. Tracks and yards are private property and dangerous."
@@ -63,7 +64,7 @@ class TrainMapConfig(BaseModel):
         from . import clean_link
         return clean_link(v)
     railroads: str = Field(",".join(OPERATORS), max_length=80, json_schema_extra={
-        "label": "Railroads to show at first (any of: amtrak, brightline, via, mbta, lirr, mnr, septa)"})
+        "label": "Railroads to show at first (any of: amtrak, brightline, via, mbta, lirr, mnr, septa, finland, norway)"})
     rail_lines: bool = Field(True, json_schema_extra={"label": "Show every railroad line (OpenRailwayMap) at first"})
     line_color: str = Field("", max_length=7, json_schema_extra={"label": "Colour for every rail line, route trail and track (e.g. #F47F00; empty = OpenRailwayMap's colours)"})
 

@@ -63,7 +63,7 @@ def test_settings_are_checked(cms):
     r = _put(c, sid, "about", [{"id": "t1", "type": "train_map", "data": {"latitude": "40.75", "longitude": "-73.99", "zoom": "9", "railroads": ""}}])
     assert r.status_code == 200, r.text
     html = c.get(f"/sites/{sid}/preview/about").text
-    assert 'data-at="40.75,-73.99,9"' in html and 'data-ops="amtrak,brightline,via,mbta,lirr,mnr,septa"' in html
+    assert 'data-at="40.75,-73.99,9"' in html and 'data-ops="amtrak,brightline,via,mbta,lirr,mnr,septa,finland,norway"' in html
 
 
 def test_feed_hosts_only_on_train_map_pages(cms, tmp_path):
@@ -126,3 +126,13 @@ def test_one_line_colour(cms):
     assert 'data-line="#F47F00"' in c.get(f"/sites/{sid}/preview/about").text
     assert _put(c, sid, "about", [{"id": "t1", "type": "train_map", "data": {}}]).status_code == 200
     assert "data-line" not in c.get(f"/sites/{sid}/preview/about").text
+
+
+
+def test_nordic_feeds_allowed(cms):
+    c, sid = cms
+    assert _put(c, sid, "about", [{"id": "t1", "type": "train_map", "data": {"railroads": "finland,norway,amtrak"}}]).status_code == 200
+    r = c.get(f"/sites/{sid}/preview/about")
+    assert 'data-ops="finland,norway,amtrak"' in r.text
+    csp = r.headers.get("content-security-policy", "") + r.headers.get("content-security-policy-report-only", "")
+    assert not csp or ("rata.digitraffic.fi" in csp and "api.entur.io" in csp)
