@@ -35,7 +35,7 @@ MAP_HOSTS = ["https://tiles.openfreemap.org", "https://a.tiles.openrailwaymap.or
 SAFETY = "Watch trains from public places only. Tracks and yards are private property and dangerous."
 
 
-ATLAS_HOSTS = ["https://services.arcgis.com", "https://data.transportation.gov"]   # BTS rail lines, FRA crossings (rail atlas)
+ATLAS_HOSTS = ["https://services.arcgis.com", "https://data.transportation.gov", "https://raw.githubusercontent.com"]   # BTS rail lines, FRA crossings, railcam lists (rail atlas)
 
 
 class TrainMapConfig(BaseModel):
@@ -49,6 +49,21 @@ class TrainMapConfig(BaseModel):
         "label": "Height", "options": [["medium", "Medium"], ["large", "Large"], ["screen", "Fill the screen"]]})
     full_page: str = Field("live-map", max_length=200, json_schema_extra={
         "label": "Compact map: page with the full map (clicking a train opens it)", "type": "link"})
+
+    @field_validator("cams_url")
+    @classmethod
+    def _cams(cls, v):
+        import re
+        v = (v or "").strip()
+        if v and not re.fullmatch(r"(https://raw\.githubusercontent\.com/[\w./-]+|[\w-][\w./-]*)\.json", v) or ".." in v:
+            raise ValueError("Use a .json file on this site or on raw.githubusercontent.com")
+        return v
+
+    @field_validator("cams_page")
+    @classmethod
+    def _cams_page(cls, v):
+        from . import clean_link
+        return clean_link(v)
 
     @field_validator("places_url")
     @classmethod
@@ -79,6 +94,8 @@ class TrainMapConfig(BaseModel):
     night: bool = Field(False, json_schema_extra={"label": "Start in the night view (dark map, glowing train trails)"})
     atlas: bool = Field(False, json_schema_extra={"label": "Full map: rail atlas buttons (track owners, grade crossings, places)"})
     places_url: str = Field("", max_length=200, json_schema_extra={"label": "Rail atlas: places file on this site (e.g. rail-places.json)"})
+    cams_url: str = Field("", max_length=300, json_schema_extra={"label": "Rail atlas: railcams file (a .json on this site or on raw.githubusercontent.com)"})
+    cams_page: str = Field("", max_length=120, json_schema_extra={"label": "Rail atlas: page that plays a railcam (e.g. railcams)"})
     safety_banner: bool = Field(True, json_schema_extra={"label": "Show the safety banner on the map"})
     latitude: str = Field("", max_length=20, json_schema_extra={"label": "Start at latitude (empty = the whole U.S.)"})
     longitude: str = Field("", max_length=20, json_schema_extra={"label": "Start at longitude"})
@@ -116,7 +133,8 @@ def render(block: dict, ctx: WidgetContext) -> Markup:
     attrs = (f' data-live data-mini="{0 if full else 1}" data-ops="{escape(cfg.railroads)}"'
              f' data-rails="{1 if cfg.rail_lines else 0}"' + (f' data-line="{cfg.line_color}"' if cfg.line_color else "") + f' data-night="{1 if cfg.night else 0}" data-at="{escape(at)}"'
              f' data-full="{escape(ctx.link(cfg.full_page) if cfg.full_page else "")}"'
-             + (f' data-atlas="1" data-places="{escape(cfg.places_url)}"' if cfg.atlas and full else ""))
+             + (f' data-atlas="1" data-places="{escape(cfg.places_url)}"' if cfg.atlas and full else "")
+             + (f' data-cams="{escape(cfg.cams_url)}" data-cams-page="{escape(ctx.link(cfg.cams_page) if cfg.cams_page else "")}"' if cfg.atlas and full and cfg.cams_url else ""))
     head = ""
     if cfg.heading or cfg.intro:
         head = (f'<div class="wrap tm-intro">' + (f'<h2 id="tm-{uid}-h" data-edit="heading">{escape(cfg.heading)}</h2>' if cfg.heading else "")
@@ -129,6 +147,7 @@ def render(block: dict, ctx: WidgetContext) -> Markup:
               + ('<div class="lv-mapbtns"><button type="button" class="lv-rails" aria-pressed="true">Rail lines</button><button type="button" class="lv-night-btn" aria-pressed="false">Night view</button>' + ('<button type="button" data-atlas-layer="owners" aria-pressed="false">Track owners</button>'
                     '<button type="button" data-atlas-layer="xings" aria-pressed="false">Crossings</button>'
                     + ('<button type="button" data-atlas-layer="places" aria-pressed="false">Places</button>' if cfg.places_url else "")
+                    + ('<button type="button" data-atlas-layer="cams" aria-pressed="false">Railcams</button>' if cfg.cams_url else "")
                     if cfg.atlas else "") + '</div>'
               + ('<p class="lv-atlas-note" hidden></p><p class="lv-legend lv-legend-xings" hidden><i style="background:#2E7D32"></i>gates <i style="background:#F4B400"></i>lights only <i style="background:#C62828"></i>signs only</p>' if cfg.atlas else "") + '' if full else "")
               + f"{fallback}</div>")

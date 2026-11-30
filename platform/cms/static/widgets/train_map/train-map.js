@@ -14,7 +14,8 @@
  * Deep links on the full map: ?t=<train key>, ?at=lat,lng,zoom, ?op=amtrak,mbta (operators to show), ?night=1.
  * Trails: each train leaves a fading line of its last positions (kept in the page, up to 90 minutes), in its railroad's colour.
  * Rail atlas (data-atlas="1"): switchable layers for track owners (BTS North American Rail Network, read by view), grade crossings
- *   (FRA crossing inventory, read by view) and the site's own places (data-places, a JSON file with stations, museums and reporting marks).
+ *   (FRA crossing inventory, read by view), the site's own places (data-places, a JSON file with stations, museums and reporting marks)
+ *   and live railcams (data-cams: {cams: [{v, t, country, lat, lon}]}; a pin's popup opens data-cams-page#v=<video>).
  * Night view (the full map's Night button, remembered in localStorage "ot-night"): the base map goes dark and the trails glow.
  */
 (function () {
@@ -601,7 +602,7 @@
   var ATLAS = !MINI && root.getAttribute("data-atlas") === "1";
   var NARN = "https://services.arcgis.com/xOi1kZaI0eWDREZv/arcgis/rest/services/NTAD_North_American_Rail_Network_Lines/FeatureServer/0/query";
   var XING = "https://data.transportation.gov/resource/m2f8-22s6.json";
-  var atlasOn = { owners: false, xings: false, places: false }, placesData = null, marks = {}, atlasTimer = null, popup = null;
+  var atlasOn = { owners: false, xings: false, places: false, cams: false }, placesData = null, marks = {}, atlasTimer = null, popup = null;
   var OWNER_COLORS = { BNSF: "#F26A21", UP: "#C8102E", CSXT: "#0B3D91", NS: "#000000", CN: "#E31837", CPKC: "#B5121B", CP: "#B5121B", KCS: "#4E9A06", AMTK: "#1F6FB2" };
   function ownerColor(m) {
     if (OWNER_COLORS[m]) return OWNER_COLORS[m];
@@ -620,7 +621,23 @@
     map.addSource("places", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
     map.addLayer({ id: "places", type: "circle", source: "places", layout: { visibility: "none" },
       paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 3, 3, 10, 6], "circle-color": ["get", "color"], "circle-stroke-color": "#fff", "circle-stroke-width": 1.5 } }, before);
-    ["narn", "xings", "places"].forEach(function (l) {
+    map.addSource("cams", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+    map.addLayer({ id: "cams-ring", type: "circle", source: "cams", layout: { visibility: "none" },
+      paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 3, 7, 10, 12], "circle-color": "rgba(214,32,32,0.25)", "circle-stroke-color": "#D62020", "circle-stroke-width": 1.5 } }, before);
+    map.addLayer({ id: "cams", type: "circle", source: "cams", layout: { visibility: "none" },
+      paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 3, 4, 10, 6.5], "circle-color": "#D62020", "circle-stroke-color": "#fff", "circle-stroke-width": 2 } }, before);
+    map.on("click", "cams", function (e) {
+      var p = e.features[0].properties, page = root.getAttribute("data-cams-page") || "";
+      pop(e.lngLat, '<b>' + esc(p.title) + '</b><br><span class="small">Live railcam · ' + esc(p.country) + "</span><br>" +
+        (page ? '<a href="' + esc(page + (page.indexOf("#") < 0 ? "#v=" : "") + p.v) + '">Watch live</a> · ' : "") +
+        '<a href="https://www.youtube.com/watch?v=' + esc(p.v) + '" target="_blank" rel="noopener">YouTube</a>');
+    });
+    var cu = root.getAttribute("data-cams");
+    if (cu) fetch(cu).then(function (r) { return r.json(); }).then(function (d) {
+      map.getSource("cams").setData({ type: "FeatureCollection", features: (d.cams || []).filter(function (c) { return typeof c.lat === "number" && typeof c.lon === "number"; }).map(function (c) {
+        return { type: "Feature", geometry: { type: "Point", coordinates: [c.lon, c.lat] }, properties: { v: c.v, title: c.t, country: c.country || "" } }; }) });
+    }).catch(function () { /* no railcam list */ });
+    ["narn", "xings", "places", "cams"].forEach(function (l) {
       map.on("mouseenter", l, function () { map.getCanvas().style.cursor = "pointer"; });
       map.on("mouseleave", l, function () { map.getCanvas().style.cursor = ""; });
     });
@@ -645,7 +662,7 @@
     var pu = root.getAttribute("data-places");
     if (pu) fetch(pu).then(function (r) { return r.json(); }).then(function (d) {
       placesData = d; marks = d.marks || {};
-      var COL = { Station: "#1C2B3A", Museum: "#8E3B46", "Heritage railway": "#2E7D32", "Spotting location": "#F47F00" };
+      var COL = { Station: "#1C2B3A", Museum: "#8E3B46", "Railway museum": "#8E3B46", "Heritage railway": "#2E7D32", "Spotting location": "#F47F00" };
       map.getSource("places").setData({ type: "FeatureCollection", features: (d.places || []).map(function (p) {
         return { type: "Feature", geometry: { type: "Point", coordinates: [p[3], p[2]] }, properties: { kind: p[0], name: p[1], link: p[4] || "", color: COL[p[0]] || "#555" } }; }) });
     }).catch(function () { /* no places file */ });
@@ -688,7 +705,8 @@
   }
   function setAtlas(k, on) {
     atlasLayers(); atlasOn[k] = on;
-    map.setLayoutProperty({ owners: "narn", xings: "xings", places: "places" }[k], "visibility", on ? "visible" : "none");
+    map.setLayoutProperty({ owners: "narn", xings: "xings", places: "places", cams: "cams" }[k], "visibility", on ? "visible" : "none");
+    if (k === "cams") map.setLayoutProperty("cams-ring", "visibility", on ? "visible" : "none");
     var btn = root.querySelector('[data-atlas-layer="' + k + '"]'); if (btn) btn.setAttribute("aria-pressed", String(on));
     var leg = root.querySelector(".lv-legend-" + k); if (leg) leg.hidden = !on;
     atlasRefresh();

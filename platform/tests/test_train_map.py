@@ -136,3 +136,14 @@ def test_nordic_feeds_allowed(cms):
     assert 'data-ops="finland,norway,amtrak"' in r.text
     csp = r.headers.get("content-security-policy", "") + r.headers.get("content-security-policy-report-only", "")
     assert not csp or ("rata.digitraffic.fi" in csp and "api.entur.io" in csp)
+
+
+
+def test_railcam_layer(cms):
+    c, sid = cms
+    bad = {"atlas": True, "places_url": "rail-places.json", "cams_url": "https://evil.example/cams.json"}
+    assert _put(c, sid, "about", [{"id": "t1", "type": "train_map", "data": bad}]).status_code == 400
+    ok = {"atlas": True, "places_url": "rail-places.json", "cams_url": "https://raw.githubusercontent.com/o/r/main/data/railcams.json", "cams_page": "about"}
+    assert _put(c, sid, "about", [{"id": "t1", "type": "train_map", "data": ok}]).status_code == 200
+    html = c.get(f"/sites/{sid}/preview/about").text
+    assert 'data-cams="https://raw.githubusercontent.com/o/r/main/data/railcams.json"' in html and 'data-atlas-layer="cams"' in html
