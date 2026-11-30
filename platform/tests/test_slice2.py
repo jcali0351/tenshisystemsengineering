@@ -374,3 +374,10 @@ def test_form_rate_limit(cms):
     # an hour later the visitor may post again
     db.run("UPDATE form_posts SET created_at = '2020-01-01T00:00:00Z' WHERE site_id = ?", sid)
     assert c.post("/__form", data={"name": "Later", "message": "Hi"}, headers=host).status_code == 200
+
+
+def test_only_embed_folder_may_be_framed_elsewhere(tmp_path):
+    from cms import widgets
+    assert "frame-ancestors 'self';" in widgets.csp_for_file(tmp_path, "about.html") + ";"
+    assert "frame-ancestors 'self' https:" in widgets.csp_for_file(tmp_path, "embed/map.html")
+    assert "frame-ancestors 'self' https:" not in widgets.csp_for_file(tmp_path, "embedded.html")

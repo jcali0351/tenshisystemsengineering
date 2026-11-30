@@ -408,13 +408,21 @@ def csp_for(names, extra: dict | None = None, block_sources: dict | None = None)
     return "; ".join(f"{k} {' '.join(v)}" for k, v in policy.items())
 
 
+EMBED_DIR = "embed/"
+
+
 def csp_for_file(folder: Path, rel: str, extra: dict | None = None) -> str:
     """The CSP for one page of a deployment, from its manifest (no manifest: the base policy)."""
     try:
         data = json.loads((Path(folder) / MANIFEST).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         data = {}
-    return csp_for(data.get("pages", {}).get(rel, []), extra=extra, block_sources=data.get("sources", {}).get(rel))
+    policy = csp_for(data.get("pages", {}).get(rel, []), extra=extra, block_sources=data.get("sources", {}).get(rel))
+    if rel.startswith(EMBED_DIR):
+        # a site's embed/ folder (template files: small read-only widgets such as a live map or a railcam, no forms or
+        # sign-in) may be shown inside other websites; every other page may only be framed by the site itself
+        policy = policy.replace("frame-ancestors 'self'", "frame-ancestors 'self' https:")
+    return policy
 
 
 def block_template_source(name: str) -> str | None:
