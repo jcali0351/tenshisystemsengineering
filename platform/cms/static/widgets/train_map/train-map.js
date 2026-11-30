@@ -8,7 +8,9 @@
  * Base map: OpenFreeMap (OpenStreetMap data). Rail lines overlay: OpenRailwayMap tiles (CC BY-SA).
  *
  * Markup (drawn by train_map.py): <div class="live" data-live data-mini data-ops data-rails data-at data-full>.
- * Deep links on the full map: ?t=<train key>, ?at=lat,lng,zoom, ?op=amtrak,mbta (operators to show).
+ * Deep links on the full map: ?t=<train key>, ?at=lat,lng,zoom, ?op=amtrak,mbta (operators to show), ?night=1.
+ * Trails: each train leaves a fading line of its last positions (kept in the page, up to 90 minutes), in its railroad's colour.
+ * Night view (the full map's Night button, remembered in localStorage "ot-night"): the base map goes dark and the trails glow.
  */
 (function () {
   "use strict";
@@ -27,6 +29,7 @@
     mnr: { name: "Metro-North Railroad", color: "#1B8A8F", feed: "mta" },
   };
   var trains = {};            // key -> train
+  var hist = {};              // key -> [[lon, lat, time], …] recent positions, for the trails
   var stations = {};          // Amtrak station code -> {name, city, state, lat, lon, tz}
   var feedState = {};         // feed -> {ok, at, error}
   var selected = null;
@@ -265,7 +268,14 @@
       layout: { "text-field": ["get", "name"], "text-size": 11, "text-offset": [0, 1.1], "text-anchor": "top", "text-font": ["Noto Sans Regular"] },
       paint: { "text-color": "#1C2B3A", "text-halo-color": "#FFFFFF", "text-halo-width": 1.5 } });
 
+    map.addSource("trails", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+    map.addLayer({ id: "trail-glow", type: "line", source: "trails", layout: { "line-cap": "round", "line-join": "round" },
+      paint: { "line-color": ["get", "color"], "line-width": ["interpolate", ["linear"], ["zoom"], 3, 4, 10, 10], "line-blur": 6, "line-opacity": 0 } });
+    map.addLayer({ id: "trail", type: "line", source: "trails", layout: { "line-cap": "round", "line-join": "round" },
+      paint: { "line-color": ["get", "color"], "line-width": ["interpolate", ["linear"], ["zoom"], 3, 1.5, 10, 3], "line-opacity": 0.55 } });
     map.addSource("trains", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+    map.addLayer({ id: "train-glow", type: "circle", source: "trains",
+      paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 3, 9, 10, 18], "circle-color": ["get", "color"], "circle-blur": 1, "circle-opacity": 0 } });
     map.addLayer({ id: "train-sel", type: "circle", source: "trains", filter: ["==", ["get", "key"], ""],
       paint: { "circle-radius": 17, "circle-color": "rgba(196,163,90,0.35)", "circle-stroke-color": "#C4A35A", "circle-stroke-width": 2 } });
     map.addLayer({ id: "trains", type: "symbol", source: "trains",
@@ -287,6 +297,8 @@
     });
     if (!MINI) map.on("moveend", function () { renderList(); syncUrl(); });
     ready = true;
+    baseLayers = map.getStyle().layers.filter(function (l) { return OWN.indexOf(l.id) < 0; });
+    if (nightOn()) setNight(true);
     drawStations();
     redraw();
   });
@@ -303,13 +315,29 @@
     return Object.keys(trains).map(function (k) { return trains[k]; }).filter(function (t) { return shown[t.op]; });
   }
 
+  function remember() {
+    var now = Date.now();
+    Object.keys(trains).forEach(function (k) {
+      var t = trains[k], h = hist[k] || (hist[k] = []), last = h[h.length - 1];
+      if (!last || Math.abs(last[0] - t.lon) > 1e-4 || Math.abs(last[1] - t.lat) > 1e-4) h.push([t.lon, t.lat, now]);
+      while (h.length > 60 || (h.length && now - h[0][2] > 90 * 60000)) h.shift();
+    });
+    Object.keys(hist).forEach(function (k) { if (!trains[k]) delete hist[k]; });
+  }
+  function trailFeatures() {
+    return visibleTrains().filter(function (t) { return hist[t.key] && hist[t.key].length > 1; }).map(function (t) {
+      return { type: "Feature", geometry: { type: "LineString", coordinates: hist[t.key].map(function (p) { return [p[0], p[1]]; }) }, properties: { color: OPS[t.op].color } };
+    });
+  }
   function redraw() {
+    remember();
     renderStatus();
     if (ready) {
+      map.getSource("trails").setData({ type: "FeatureCollection", features: trailFeatures() });
       map.getSource("trains").setData({ type: "FeatureCollection", features: visibleTrains().map(function (t) {
         var hasB = typeof t.bearing === "number";
         return { type: "Feature", geometry: { type: "Point", coordinates: [t.lon, t.lat] },
-          properties: { key: t.key, num: String(t.num || ""), bearing: hasB ? t.bearing : 0, icon: (hasB ? "arrow-" : "dot-") + (t.stale ? "stale" : t.op), sort: t.stale ? 0 : 1 } };
+          properties: { key: t.key, color: t.stale ? "#8B8D86" : OPS[t.op].color, num: String(t.num || ""), bearing: hasB ? t.bearing : 0, icon: (hasB ? "arrow-" : "dot-") + (t.stale ? "stale" : t.op), sort: t.stale ? 0 : 1 } };
       }) });
       map.setFilter("train-sel", ["==", ["get", "key"], selected || ""]);
     }
@@ -441,6 +469,43 @@
     history.replaceState(null, "", "?" + p.toString());
   }
 
+  // ---------- night view ----------
+  var OWN = ["orm", "stations", "station-labels", "trail-glow", "trail", "train-glow", "train-sel", "trains", "train-labels"];
+  var baseLayers = [], saved = {};
+  function nightOn() {
+    if (params.get("night") === "1") return true;
+    var v = null; try { v = localStorage.getItem("ot-night"); } catch (e) { /* storage off */ }
+    if (v === "on" || v === "off") return v === "on" && !MINI || (MINI && root.getAttribute("data-night") === "1");
+    return root.getAttribute("data-night") === "1";
+  }
+  function paint(id, prop, val) {
+    var k = id + "|" + prop;
+    try {
+      if (val === undefined) { if (k in saved) map.setPaintProperty(id, prop, saved[k]); return; }
+      if (!(k in saved)) saved[k] = map.getPaintProperty(id, prop);
+      map.setPaintProperty(id, prop, val);
+    } catch (e) { /* a layer without that property */ }
+  }
+  function setNight(on) {
+    if (!ready) return;
+    root.classList.toggle("lv-night", on);
+    baseLayers.forEach(function (l) {
+      var water = /water|ocean|lake|river/.test(l.id), road = /road|highway|street|path|rail|bridge|tunnel/.test(l.id);
+      if (l.type === "background") paint(l.id, "background-color", on ? "#070B14" : undefined);
+      else if (l.type === "fill") { paint(l.id, "fill-color", on ? (water ? "#0A1628" : "#0D1320") : undefined); paint(l.id, "fill-outline-color", on ? "#0D1320" : undefined); }
+      else if (l.type === "line") { paint(l.id, "line-color", on ? (water ? "#0F2238" : road ? "#1A2333" : "#232D40") : undefined); }
+      else if (l.type === "symbol") { paint(l.id, "text-color", on ? "#7F8BA3" : undefined); paint(l.id, "text-halo-color", on ? "#070B14" : undefined); }
+    });
+    paint("orm", "raster-opacity", on ? 0.22 : undefined);
+    paint("trail-glow", "line-opacity", on ? 0.55 : undefined);
+    paint("trail", "line-opacity", on ? 0.95 : undefined);
+    paint("train-glow", "circle-opacity", on ? 0.55 : undefined);
+    paint("stations", "circle-color", on ? "#1A2333" : undefined); paint("stations", "circle-stroke-color", on ? "#7F8BA3" : undefined);
+    paint("station-labels", "text-color", on ? "#9AA6BD" : undefined); paint("station-labels", "text-halo-color", on ? "#070B14" : undefined);
+    paint("train-labels", "text-color", on ? "#F2F5FA" : undefined); paint("train-labels", "text-halo-color", on ? "#070B14" : undefined);
+    var b = root.querySelector(".lv-night-btn"); if (b) b.setAttribute("aria-pressed", String(on));
+  }
+
   // ---------- events ----------
   root.addEventListener("click", function (e) {
     var op = e.target.closest(".lv-op");
@@ -450,6 +515,12 @@
     if (e.target.closest(".lv-back")) { selected = null; root.classList.remove("lv-has-detail"); redraw(); syncUrl(); var q = root.querySelector(".lv-q"); if (q) q.focus(); return; }
     var tab = e.target.closest("[data-lv-tab]");
     if (tab) { root.setAttribute("data-view", tab.getAttribute("data-lv-tab")); root.querySelectorAll("[data-lv-tab]").forEach(function (b) { b.setAttribute("aria-pressed", String(b === tab)); }); if (tab.getAttribute("data-lv-tab") === "map") map.resize(); return; }
+    if (e.target.closest(".lv-night-btn")) {
+      var on = !root.classList.contains("lv-night");
+      setNight(on);
+      try { localStorage.setItem("ot-night", on ? "on" : "off"); } catch (err) { /* storage off */ }
+      return;
+    }
     if (e.target.closest(".lv-rails")) {
       var vis = map.getLayoutProperty("orm", "visibility") !== "none";
       map.setLayoutProperty("orm", "visibility", vis ? "none" : "visible");

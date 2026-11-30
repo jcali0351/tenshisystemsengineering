@@ -52,6 +52,7 @@ class TrainMapConfig(BaseModel):
     railroads: str = Field(",".join(OPERATORS), max_length=80, json_schema_extra={
         "label": "Railroads to show at first (any of: amtrak, brightline, via, mbta, lirr, mnr)"})
     rail_lines: bool = Field(True, json_schema_extra={"label": "Show every railroad line (OpenRailwayMap) at first"})
+    night: bool = Field(False, json_schema_extra={"label": "Start in the night view (dark map, glowing train trails)"})
     safety_banner: bool = Field(True, json_schema_extra={"label": "Show the safety banner on the map"})
     latitude: str = Field("", max_length=20, json_schema_extra={"label": "Start at latitude (empty = the whole U.S.)"})
     longitude: str = Field("", max_length=20, json_schema_extra={"label": "Start at longitude"})
@@ -87,7 +88,7 @@ def render(block: dict, ctx: WidgetContext) -> Markup:
     full = cfg.layout == "full"
     at = f"{cfg.latitude},{cfg.longitude}" + (f",{cfg.zoom}" if cfg.zoom else "") if cfg.latitude and cfg.longitude else ""
     attrs = (f' data-live data-mini="{0 if full else 1}" data-ops="{escape(cfg.railroads)}"'
-             f' data-rails="{1 if cfg.rail_lines else 0}" data-at="{escape(at)}"'
+             f' data-rails="{1 if cfg.rail_lines else 0}" data-night="{1 if cfg.night else 0}" data-at="{escape(at)}"'
              f' data-full="{escape(ctx.link(cfg.full_page) if cfg.full_page else "")}"')
     head = ""
     if cfg.heading or cfg.intro:
@@ -98,7 +99,7 @@ def render(block: dict, ctx: WidgetContext) -> Markup:
                 "<p>Check your connection and reload the page.</p></div></div>")
     mapbox = (f'<div class="lv-mapwrap"><div class="lv-map" role="region" aria-label="Live map of passenger trains'
               f'{". The train list is the keyboard alternative." if full else ""}"></div>{banner}'
-              + ('<div class="lv-mapbtns"><button type="button" class="lv-rails" aria-pressed="true">Rail lines</button></div>' if full else "")
+              + ('<div class="lv-mapbtns"><button type="button" class="lv-rails" aria-pressed="true">Rail lines</button><button type="button" class="lv-night-btn" aria-pressed="false">Night view</button></div>' if full else "")
               + f"{fallback}</div>")
     if full:
         side = ('<aside class="lv-side" aria-label="Trains"><div class="lv-head">'

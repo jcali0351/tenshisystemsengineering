@@ -78,3 +78,13 @@ def test_feed_hosts_only_on_train_map_pages(cms, tmp_path):
         assert host in connect
     assert "blob:" in about.split("worker-src")[1].split(";")[0]
     assert (tmp_path / "widgets" / "train_map" / "maplibre-gl.js").exists() or any(tmp_path.rglob("maplibre-gl.js"))
+
+
+def test_night_view_button_and_start_option(cms):
+    c, sid = cms
+    _put(c, sid, "about", [{"id": "t1", "type": "train_map", "data": {}}])
+    html = c.get(f"/sites/{sid}/preview/about").text
+    assert "lv-night-btn" in html and 'data-night="0"' in html
+    _put(c, sid, "about", [{"id": "t1", "type": "train_map", "data": {"layout": "compact", "night": True}}])
+    html = c.get(f"/sites/{sid}/preview/about").text
+    assert 'data-night="1"' in html and "lv-night-btn" not in html        # the compact map has no buttons; it starts dark
