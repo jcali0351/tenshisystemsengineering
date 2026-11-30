@@ -2,6 +2,7 @@
  *
  * Everything here runs in the visitor's browser and reads the operators' public feeds directly:
  *   Amtrak, Brightline and VIA Rail  via the open Amtraker API (api-v3.amtraker.com), every 60 s
+ *   SEPTA Regional Rail              via this site's relay (__w/train_map/septa, TrainView, shared for 30 s)
  *   MBTA Commuter Rail               via the MBTA V3 API (no key, 20 requests a minute per visitor), every 30 s
  *   Long Island Rail Road, Metro-North via the MTA's GTFS-realtime feeds (protocol buffers, decoded below), every 30 s
  * Freight railroads do not publish train positions, so they are not on the map.
@@ -27,6 +28,7 @@
     brightline: { name: "Brightline", color: "#C99A06", feed: "amtraker" },
     via: { name: "VIA Rail (Canada)", color: "#8E3B46", feed: "amtraker" },
     mbta: { name: "MBTA Commuter Rail", color: "#80276C", feed: "mbta" },
+    septa: { name: "SEPTA Regional Rail", color: "#45637A", feed: "septa" },
     lirr: { name: "Long Island Rail Road", color: "#00985F", feed: "mta" },
     mnr: { name: "Metro-North Railroad", color: "#1B8A8F", feed: "mta" },
   };
@@ -141,6 +143,24 @@
     });
   }
 
+  // SEPTA Regional Rail, through the site's own relay (train_map.py act_septa), every 30 s
+  function loadSEPTA() {
+    return getJSON("__w/train_map/septa").then(function (d) {
+      var now = Date.now(), seen = {}, at = (d.at || 0) * 1000 || now;
+      (d.trains || []).forEach(function (r) {
+        var key = "septa-" + r.no; seen[key] = 1;
+        trains[key] = {
+          key: key, op: "septa", lat: r.lat, lon: r.lon, num: r.no, name: r.line || "Regional Rail",
+          title: "SEPTA " + (r.line ? r.line + " " : "") + r.no, from: r.from, to: r.dest, speed: null,
+          bearing: typeof r.heading === "number" ? r.heading : null, headingText: "", delay: typeof r.late === "number" ? r.late : null,
+          statusLine: r.next ? "Next: " + r.next : "", reported: at, stale: false, feed: "septa",
+          extra: [r.service ? r.service.charAt(0) + r.service.slice(1).toLowerCase() : "", r.consist ? "Cars " + r.consist.replace(/,/g, ", ") : ""].filter(Boolean).join(" · "),
+        };
+      });
+      Object.keys(trains).forEach(function (k) { if (trains[k].feed === "septa" && !seen[k]) delete trains[k]; });
+    });
+  }
+
   // Minimal GTFS-realtime reader: only the fields the map needs (vehicle position, trip, label, timestamp).
   function pbRead(buf) {
     var view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength), p = 0, out = {};
@@ -196,6 +216,7 @@
   var FEEDS = [
     { id: "amtraker", every: 60000, fn: loadAmtraker, ops: ["amtrak", "brightline", "via"] },
     { id: "mbta", every: 30000, fn: loadMBTA, ops: ["mbta"] },
+    { id: "septa", every: 30000, fn: loadSEPTA, ops: ["septa"] },
     { id: "mta-lirr", every: 30000, fn: function () { return loadMTA("lirr", "lirr/gtfs-lirr"); }, ops: ["lirr"] },
     { id: "mta-mnr", every: 30000, fn: function () { return loadMTA("mnr", "mnr/gtfs-mnr"); }, ops: ["mnr"] },
   ];

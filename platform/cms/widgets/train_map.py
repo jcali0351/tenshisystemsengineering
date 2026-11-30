@@ -26,7 +26,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from . import Widget, WidgetContext, block_uid, register
 
-OPERATORS = ["amtrak", "brightline", "via", "mbta", "lirr", "mnr"]
+OPERATORS = ["amtrak", "brightline", "via", "mbta", "lirr", "mnr", "septa"]
 HEIGHTS = {"medium": "460px", "large": "640px", "screen": "calc(100vh - 140px)"}
 FEEDS = ["https://api-v3.amtraker.com", "https://api-v3.mbta.com", "https://api-endpoint.mta.info"]
 MAP_HOSTS = ["https://tiles.openfreemap.org", "https://a.tiles.openrailwaymap.org", "https://b.tiles.openrailwaymap.org",
@@ -63,7 +63,7 @@ class TrainMapConfig(BaseModel):
         from . import clean_link
         return clean_link(v)
     railroads: str = Field(",".join(OPERATORS), max_length=80, json_schema_extra={
-        "label": "Railroads to show at first (any of: amtrak, brightline, via, mbta, lirr, mnr)"})
+        "label": "Railroads to show at first (any of: amtrak, brightline, via, mbta, lirr, mnr, septa)"})
     rail_lines: bool = Field(True, json_schema_extra={"label": "Show every railroad line (OpenRailwayMap) at first"})
     night: bool = Field(False, json_schema_extra={"label": "Start in the night view (dark map, glowing train trails)"})
     atlas: bool = Field(False, json_schema_extra={"label": "Full map: rail atlas buttons (track owners, grade crossings, places)"})
@@ -144,10 +144,44 @@ def render(block: dict, ctx: WidgetContext) -> Markup:
     return Markup(f'<section class="band tw-train-map"{labelled}>{head}<div class="tm-outer">{body}</div></section>')
 
 
+# SEPTA Regional Rail publishes its trains (TrainView) without a key but doesn't let browsers on other sites read it,
+# so the site's server asks for visitors and shares each answer for 30 seconds (modcache): one request per site per
+# half minute however many people are watching.
+SEPTA_URL = "https://www3.septa.org/api/TrainView/index.php"
+
+
+def act_septa(req):
+    from .. import modcache
+
+    def fetch():
+        rows = modcache.http_json(SEPTA_URL, timeout=10)
+        out = []
+        for r in rows if isinstance(rows, list) else []:
+            try:
+                lat, lon = float(r.get("lat")), float(r.get("lon"))
+            except (TypeError, ValueError):
+                continue
+            out.append({"no": str(r.get("trainno") or "")[:12], "lat": round(lat, 5), "lon": round(lon, 5), "line": str(r.get("line") or "")[:60],
+                        "dest": str(r.get("dest") or "")[:60], "next": str(r.get("nextstop") or "")[:60], "from": str(r.get("SOURCE") or "")[:60],
+                        "late": r.get("late") if isinstance(r.get("late"), int) else None, "heading": _float(r.get("heading")),
+                        "service": str(r.get("service") or "")[:20], "consist": str(r.get("consist") or "")[:80]})
+        return {"trains": out, "at": __import__("time").time()}
+
+    value = modcache.get_json(req.site["id"], "septa", 30, fetch)
+    return 200, {"ok": bool(value), **(value or {"trains": [], "at": 0})}
+
+
+def _float(v):
+    try:
+        return round(float(v), 1)
+    except (TypeError, ValueError):
+        return None
+
+
 register(Widget(
     name="train_map", label="Live train map",
     about="Amtrak, Brightline, VIA Rail, MBTA, LIRR and Metro-North trains moving on a map in real time, from the railroads' public feeds.",
-    config=TrainMapConfig, render=render,
+    config=TrainMapConfig, render=render, actions={"septa": act_septa},
     assets=["maplibre-gl.css", "train-map.css", "maplibre-gl.js", "train-map.js"],
     csp={"connect-src": FEEDS + MAP_HOSTS + ATLAS_HOSTS, "img-src": MAP_HOSTS, "worker-src": ["'self'", "blob:"], "child-src": ["blob:"]},
     hint="No key needed. Train positions come straight from the railroads' public feeds to the visitor's browser. "

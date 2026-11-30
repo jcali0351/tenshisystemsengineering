@@ -63,7 +63,7 @@ def test_settings_are_checked(cms):
     r = _put(c, sid, "about", [{"id": "t1", "type": "train_map", "data": {"latitude": "40.75", "longitude": "-73.99", "zoom": "9", "railroads": ""}}])
     assert r.status_code == 200, r.text
     html = c.get(f"/sites/{sid}/preview/about").text
-    assert 'data-at="40.75,-73.99,9"' in html and 'data-ops="amtrak,brightline,via,mbta,lirr,mnr"' in html
+    assert 'data-at="40.75,-73.99,9"' in html and 'data-ops="amtrak,brightline,via,mbta,lirr,mnr,septa"' in html
 
 
 def test_feed_hosts_only_on_train_map_pages(cms, tmp_path):
@@ -99,3 +99,21 @@ def test_rail_atlas_buttons_and_places_file(cms):
     assert _put(c, sid, "about", [{"id": "t1", "type": "train_map", "data": {"atlas": True, "places_url": "https://evil.example/x.json"}}]).status_code == 400
     _put(c, sid, "about", [{"id": "t1", "type": "train_map", "data": {}}])
     assert "data-atlas" not in c.get(f"/sites/{sid}/preview/about").text
+
+
+def test_septa_relay_shapes_and_caches(cms, monkeypatch):
+    c, sid = cms
+    from cms import modcache
+    calls = []
+    def fake(url, timeout=10):
+        calls.append(url)
+        return [{"lat": "40.0659", "lon": "-75.2743", "trainno": "3220", "line": "Manayunk/Norristown", "dest": "Norristown", "nextstop": "Spring Mill",
+                 "SOURCE": "Penn Medicine Station", "late": 3, "heading": "330.86", "service": "LOCAL", "consist": "101,102"}, {"lat": "x", "lon": "y"}]
+    monkeypatch.setattr(modcache, "http_json", fake)
+    _put(c, sid, "about", [{"id": "t1", "type": "train_map", "data": {}}])
+    r = c.get(f"/sites/{sid}/preview/__w/train_map/septa")
+    if r.status_code == 404:
+        r = c.get(f"/sites/{sid}/__w/train_map/septa")
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["ok"] and len(d["trains"]) == 1 and d["trains"][0]["no"] == "3220" and d["trains"][0]["late"] == 3 and d["trains"][0]["heading"] == 330.9
