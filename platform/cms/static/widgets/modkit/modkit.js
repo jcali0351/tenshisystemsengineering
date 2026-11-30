@@ -30,6 +30,35 @@
       if (!e.target.matches("[data-tw-search]")) return;
       text = e.target.value.trim().toLowerCase(); apply(true);
     });
+    $$(".tw-chips", root).forEach(fold);
+  }
+
+  /* Long chip bars fold to two rows with a "Show all" button; opening it, or choosing a chip, keeps them all in view. */
+  function fold(bar) {
+    if (bar._fold) return; bar._fold = true;
+    var btn = document.createElement("button");
+    btn.type = "button"; btn.className = "tw-more"; btn.setAttribute("aria-expanded", "false"); btn.hidden = true;
+    bar.parentNode.insertBefore(btn, bar.nextSibling);
+    var open = false;
+    var measure = function () {
+      bar.classList.toggle("tw-folded", false);
+      var chips = $$(".tw-chip", bar); if (!chips.length) return;
+      var top = chips[0].offsetTop, rows = [];
+      chips.forEach(function (c) { if (rows.indexOf(c.offsetTop) < 0) rows.push(c.offsetTop); });
+      rows.sort(function (a, b) { return a - b; });
+      if (rows.length <= 3) { btn.hidden = true; return; }               // three rows or fewer: show them all
+      var h = rows[1] - top + chips[0].offsetHeight;
+      bar.style.setProperty("--tw-fold", (h + 2) + "px");
+      var more = chips.filter(function (c) { return c.offsetTop - top >= h; }).length;
+      btn.hidden = false;
+      btn.textContent = open ? "Show fewer filters" : "Show all " + chips.length + " filters (" + more + " more)";
+      btn.setAttribute("aria-expanded", String(open));
+      bar.classList.toggle("tw-folded", !open);
+    };
+    btn.addEventListener("click", function () { open = !open; measure(); });
+    var t = null;
+    window.addEventListener("resize", function () { clearTimeout(t); t = setTimeout(measure, 150); });
+    measure();
   }
 
   /* Carousels: [data-tw-carousel] with a .tw-track and [data-tw-prev] / [data-tw-next] buttons */

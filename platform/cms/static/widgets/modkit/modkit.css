@@ -58,3 +58,10 @@ html[data-theme="dark"] .tw-stars { color: #fbbf24; }
 html[data-theme="dark"] .tw-mod .tw-status.tw-ok { color: #6ee7b7; } html[data-theme="dark"] .tw-mod .tw-status.tw-bad { color: #fca5a5; }
 .tw-mod .tw-note { font-size: .88rem; color: var(--m-muted); margin: 0; }
 .tw-mod .tw-builder-hint { padding: 14px 16px; border-radius: var(--m-r); border: 1px dashed var(--m-line); background: var(--m-soft); color: var(--m-i); font-size: .95rem; }
+
+/* long chip bars: two rows, then "Show all" (modkit.js fold) */
+.tw-mod .tw-chips.tw-folded { max-height: var(--tw-fold); overflow: hidden; }
+.tw-mod .tw-more { margin-top: 10px; min-height: 36px; padding: 6px 14px; border-radius: 999px; border: 1px dashed var(--m-line); background: transparent;
+  color: var(--m-i); font: inherit; font-weight: 700; cursor: pointer; }
+.tw-mod .tw-more:hover { border-style: solid; }
+.tw-mod .tw-more:focus-visible { outline: 3px solid var(--m-a); outline-offset: 2px; }
