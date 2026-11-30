@@ -190,7 +190,7 @@
   function status() {
     var all = Object.keys(planes).map(function (h) { return planes[h]; }).filter(inView);
     var air = all.filter(function (p) { return !p.g; }).length;
-    root.querySelectorAll(".fm-count").forEach(function (el) { el.textContent = fmt(showGround || MINI ? all.length : air); });
+    root.querySelectorAll(".fm-count").forEach(function (el) { el.textContent = fmt(showGround ? all.length : air); });
     var a = $(".fm-air"); if (a) a.textContent = fmt(air);
     var u = $(".fm-updated");
     if (u) u.textContent = resting && !all.length ? "The flight feeds are resting. Trying again shortly…" : lastAt ? "Updated " + ago(lastAt) + (lastSrc ? " · " + lastSrc : "") : "Listening for aircraft…";
