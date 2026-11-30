@@ -147,3 +147,11 @@ def test_railcam_layer(cms):
     assert _put(c, sid, "about", [{"id": "t1", "type": "train_map", "data": ok}]).status_code == 200
     html = c.get(f"/sites/{sid}/preview/about").text
     assert 'data-cams="https://raw.githubusercontent.com/o/r/main/data/railcams.json"' in html and 'data-atlas-layer="cams"' in html
+
+
+
+def test_electrification_and_gauge_buttons(cms):
+    c, sid = cms
+    assert _put(c, sid, "about", [{"id": "t1", "type": "train_map", "data": {"atlas": True}}]).status_code == 200
+    html = c.get(f"/sites/{sid}/preview/about").text
+    assert 'data-atlas-layer="elec"' in html and 'data-atlas-layer="gauge"' in html and "lv-legend-gauge" in html

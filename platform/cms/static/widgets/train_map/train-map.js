@@ -15,6 +15,7 @@
  * Trails: each train leaves a fading line of its last positions (kept in the page, up to 90 minutes), in its railroad's colour.
  * Rail atlas (data-atlas="1"): switchable layers for track owners (BTS North American Rail Network, read by view), grade crossings
  *   (FRA crossing inventory, read by view), the site's own places (data-places, a JSON file with stations, museums and reporting marks)
+ *   OpenRailwayMap's electrification and gauge maps (worldwide tiles),
  *   and live railcams (data-cams: {cams: [{v, t, country, lat, lon}]}; a pin's popup opens data-cams-page#v=<video>).
  * Night view (the full map's Night button, remembered in localStorage "ot-night"): the base map goes dark and the trails glow.
  */
@@ -602,7 +603,7 @@
   var ATLAS = !MINI && root.getAttribute("data-atlas") === "1";
   var NARN = "https://services.arcgis.com/xOi1kZaI0eWDREZv/arcgis/rest/services/NTAD_North_American_Rail_Network_Lines/FeatureServer/0/query";
   var XING = "https://data.transportation.gov/resource/m2f8-22s6.json";
-  var atlasOn = { owners: false, xings: false, places: false, cams: false }, placesData = null, marks = {}, atlasTimer = null, popup = null;
+  var atlasOn = { owners: false, xings: false, places: false, cams: false, elec: false, gauge: false }, placesData = null, marks = {}, atlasTimer = null, popup = null;
   var OWNER_COLORS = { BNSF: "#F26A21", UP: "#C8102E", CSXT: "#0B3D91", NS: "#000000", CN: "#E31837", CPKC: "#B5121B", CP: "#B5121B", KCS: "#4E9A06", AMTK: "#1F6FB2" };
   function ownerColor(m) {
     if (OWNER_COLORS[m]) return OWNER_COLORS[m];
@@ -621,6 +622,13 @@
     map.addSource("places", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
     map.addLayer({ id: "places", type: "circle", source: "places", layout: { visibility: "none" },
       paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 3, 3, 10, 6], "circle-color": ["get", "color"], "circle-stroke-color": "#fff", "circle-stroke-width": 1.5 } }, before);
+    // OpenRailwayMap's electrification and track-gauge maps, worldwide (raster tiles, CC BY-SA)
+    ["electrification", "gauge"].forEach(function (style) {
+      var id = style === "gauge" ? "orm-gauge" : "orm-elec";
+      map.addSource(id, { type: "raster", tileSize: 256, maxzoom: 16, attribution: "<a href=\"https://www.openrailwaymap.org/\">OpenRailwayMap</a>",
+        tiles: ["a", "b", "c"].map(function (x) { return "https://" + x + ".tiles.openrailwaymap.org/" + style + "/{z}/{x}/{y}.png"; }) });
+      map.addLayer({ id: id, type: "raster", source: id, layout: { visibility: "none" }, paint: { "raster-opacity": 0.9 } }, before);
+    });
     map.addSource("cams", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
     map.addLayer({ id: "cams-ring", type: "circle", source: "cams", layout: { visibility: "none" },
       paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 3, 7, 10, 12], "circle-color": "rgba(214,32,32,0.25)", "circle-stroke-color": "#D62020", "circle-stroke-width": 1.5 } }, before);
@@ -705,7 +713,8 @@
   }
   function setAtlas(k, on) {
     atlasLayers(); atlasOn[k] = on;
-    map.setLayoutProperty({ owners: "narn", xings: "xings", places: "places", cams: "cams" }[k], "visibility", on ? "visible" : "none");
+    if (on && (k === "elec" || k === "gauge")) { var other = k === "elec" ? "gauge" : "elec"; if (atlasOn[other]) setAtlas(other, false); }   // one colour map at a time
+    map.setLayoutProperty({ owners: "narn", xings: "xings", places: "places", cams: "cams", elec: "orm-elec", gauge: "orm-gauge" }[k], "visibility", on ? "visible" : "none");
     if (k === "cams") map.setLayoutProperty("cams-ring", "visibility", on ? "visible" : "none");
     var btn = root.querySelector('[data-atlas-layer="' + k + '"]'); if (btn) btn.setAttribute("aria-pressed", String(on));
     var leg = root.querySelector(".lv-legend-" + k); if (leg) leg.hidden = !on;

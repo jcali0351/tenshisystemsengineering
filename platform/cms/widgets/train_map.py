@@ -148,8 +148,12 @@ def render(block: dict, ctx: WidgetContext) -> Markup:
                     '<button type="button" data-atlas-layer="xings" aria-pressed="false">Crossings</button>'
                     + ('<button type="button" data-atlas-layer="places" aria-pressed="false">Places</button>' if cfg.places_url else "")
                     + ('<button type="button" data-atlas-layer="cams" aria-pressed="false">Railcams</button>' if cfg.cams_url else "")
+                    + '<button type="button" data-atlas-layer="elec" aria-pressed="false">Electrification</button>'
+                    + '<button type="button" data-atlas-layer="gauge" aria-pressed="false">Gauge</button>'
                     if cfg.atlas else "") + '</div>'
-              + ('<p class="lv-atlas-note" hidden></p><p class="lv-legend lv-legend-xings" hidden><i style="background:#2E7D32"></i>gates <i style="background:#F4B400"></i>lights only <i style="background:#C62828"></i>signs only</p>' if cfg.atlas else "") + '' if full else "")
+              + ('<p class="lv-atlas-note" hidden></p><p class="lv-legend lv-legend-elec" hidden>Colours show the voltage and current (OpenRailwayMap): <a href="https://wiki.openstreetmap.org/wiki/OpenRailwayMap/Electrification" target="_blank" rel="noopener">legend</a></p>'
+                 '<p class="lv-legend lv-legend-gauge" hidden>Colours show the track gauge (OpenRailwayMap): <a href="https://wiki.openstreetmap.org/wiki/OpenRailwayMap/Track_gauge" target="_blank" rel="noopener">legend</a></p>'
+                 '<p class="lv-legend lv-legend-xings" hidden><i style="background:#2E7D32"></i>gates <i style="background:#F4B400"></i>lights only <i style="background:#C62828"></i>signs only</p>' if cfg.atlas else "") + '' if full else "")
               + f"{fallback}</div>")
     if full:
         side = ('<aside class="lv-side" aria-label="Trains"><div class="lv-head">'
