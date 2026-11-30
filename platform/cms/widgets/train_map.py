@@ -65,6 +65,16 @@ class TrainMapConfig(BaseModel):
     railroads: str = Field(",".join(OPERATORS), max_length=80, json_schema_extra={
         "label": "Railroads to show at first (any of: amtrak, brightline, via, mbta, lirr, mnr, septa)"})
     rail_lines: bool = Field(True, json_schema_extra={"label": "Show every railroad line (OpenRailwayMap) at first"})
+    line_color: str = Field("", max_length=7, json_schema_extra={"label": "Colour for every rail line, route trail and track (e.g. #F47F00; empty = OpenRailwayMap's colours)"})
+
+    @field_validator("line_color")
+    @classmethod
+    def _hex(cls, v):
+        import re
+        v = (v or "").strip()
+        if v and not re.fullmatch(r"#[0-9A-Fa-f]{6}", v):
+            raise ValueError("Use a colour like #F47F00")
+        return v
     night: bool = Field(False, json_schema_extra={"label": "Start in the night view (dark map, glowing train trails)"})
     atlas: bool = Field(False, json_schema_extra={"label": "Full map: rail atlas buttons (track owners, grade crossings, places)"})
     places_url: str = Field("", max_length=200, json_schema_extra={"label": "Rail atlas: places file on this site (e.g. rail-places.json)"})
@@ -103,7 +113,7 @@ def render(block: dict, ctx: WidgetContext) -> Markup:
     full = cfg.layout == "full"
     at = f"{cfg.latitude},{cfg.longitude}" + (f",{cfg.zoom}" if cfg.zoom else "") if cfg.latitude and cfg.longitude else ""
     attrs = (f' data-live data-mini="{0 if full else 1}" data-ops="{escape(cfg.railroads)}"'
-             f' data-rails="{1 if cfg.rail_lines else 0}" data-night="{1 if cfg.night else 0}" data-at="{escape(at)}"'
+             f' data-rails="{1 if cfg.rail_lines else 0}"' + (f' data-line="{cfg.line_color}"' if cfg.line_color else "") + f' data-night="{1 if cfg.night else 0}" data-at="{escape(at)}"'
              f' data-full="{escape(ctx.link(cfg.full_page) if cfg.full_page else "")}"'
              + (f' data-atlas="1" data-places="{escape(cfg.places_url)}"' if cfg.atlas and full else ""))
     head = ""

@@ -117,3 +117,12 @@ def test_septa_relay_shapes_and_caches(cms, monkeypatch):
     assert r.status_code == 200, r.text
     d = r.json()
     assert d["ok"] and len(d["trains"]) == 1 and d["trains"][0]["no"] == "3220" and d["trains"][0]["late"] == 3 and d["trains"][0]["heading"] == 330.9
+
+
+def test_one_line_colour(cms):
+    c, sid = cms
+    assert _put(c, sid, "about", [{"id": "t1", "type": "train_map", "data": {"line_color": "orange;x"}}]).status_code == 400
+    assert _put(c, sid, "about", [{"id": "t1", "type": "train_map", "data": {"line_color": "#F47F00"}}]).status_code == 200
+    assert 'data-line="#F47F00"' in c.get(f"/sites/{sid}/preview/about").text
+    assert _put(c, sid, "about", [{"id": "t1", "type": "train_map", "data": {}}]).status_code == 200
+    assert "data-line" not in c.get(f"/sites/{sid}/preview/about").text

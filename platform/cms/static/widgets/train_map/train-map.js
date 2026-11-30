@@ -21,6 +21,8 @@
 
   function init(root) {
   var MINI = root.getAttribute("data-mini") === "1";
+  // one colour for every rail line, trail and track when the site sets it (data-line, e.g. Only Trains' orange)
+  var LINE = /^#[0-9A-Fa-f]{6}$/.test(root.getAttribute("data-line") || "") ? root.getAttribute("data-line") : "";
   var mapEl = root.querySelector(".lv-map");
 
   var OPS = {
@@ -281,8 +283,16 @@
     map.addImage("dot-stale", dotImage("#8B8D86", true), { pixelRatio: 2 });
 
     var firstSymbol = (map.getStyle().layers.find(function (l) { return l.type === "symbol"; }) || {}).id;
-    map.addSource("orm", { type: "raster", tiles: ["https://a.tiles.openrailwaymap.org/standard/{z}/{x}/{y}.png", "https://b.tiles.openrailwaymap.org/standard/{z}/{x}/{y}.png", "https://c.tiles.openrailwaymap.org/standard/{z}/{x}/{y}.png"], tileSize: 256, maxzoom: 16 });
-    map.addLayer({ id: "orm", type: "raster", source: "orm", paint: { "raster-opacity": 0.75 }, layout: { visibility: railsOn() ? "visible" : "none" } }, firstSymbol);
+    if (LINE) {
+      // the base map's own railways (OpenMapTiles "transportation", class rail), worldwide, in the site's colour
+      var srcs = map.getStyle().sources, vsrc = Object.keys(srcs).filter(function (k) { return srcs[k].type === "vector"; })[0];
+      map.addLayer({ id: "orm", type: "line", source: vsrc, "source-layer": "transportation", filter: ["all", ["==", ["get", "class"], "rail"], ["!=", ["get", "brunnel"], "tunnel"]],
+        layout: { visibility: railsOn() ? "visible" : "none", "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": LINE, "line-opacity": ["interpolate", ["linear"], ["zoom"], 3, 0.6, 8, 0.9], "line-width": ["interpolate", ["linear"], ["zoom"], 3, 0.7, 7, 1.5, 12, 2.8, 16, 4.2] } }, firstSymbol);
+    } else {
+      map.addSource("orm", { type: "raster", tiles: ["https://a.tiles.openrailwaymap.org/standard/{z}/{x}/{y}.png", "https://b.tiles.openrailwaymap.org/standard/{z}/{x}/{y}.png", "https://c.tiles.openrailwaymap.org/standard/{z}/{x}/{y}.png"], tileSize: 256, maxzoom: 16 });
+      map.addLayer({ id: "orm", type: "raster", source: "orm", paint: { "raster-opacity": 0.75 }, layout: { visibility: railsOn() ? "visible" : "none" } }, firstSymbol);
+    }
 
     map.addSource("stations", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
     map.addLayer({ id: "stations", type: "circle", source: "stations", minzoom: 5,
@@ -349,7 +359,7 @@
   }
   function trailFeatures() {
     return visibleTrains().filter(function (t) { return hist[t.key] && hist[t.key].length > 1; }).map(function (t) {
-      return { type: "Feature", geometry: { type: "LineString", coordinates: hist[t.key].map(function (p) { return [p[0], p[1]]; }) }, properties: { color: OPS[t.op].color } };
+      return { type: "Feature", geometry: { type: "LineString", coordinates: hist[t.key].map(function (p) { return [p[0], p[1]]; }) }, properties: { color: LINE || OPS[t.op].color } };
     });
   }
   function redraw() {
@@ -519,7 +529,7 @@
       else if (l.type === "line") { paint(l.id, "line-color", on ? (water ? "#0F2238" : road ? "#1A2333" : "#232D40") : undefined); }
       else if (l.type === "symbol") { paint(l.id, "text-color", on ? "#7F8BA3" : undefined); paint(l.id, "text-halo-color", on ? "#070B14" : undefined); }
     });
-    paint("orm", "raster-opacity", on ? 0.22 : undefined);
+    if (LINE) paint("orm", "line-opacity", on ? 0.95 : undefined); else paint("orm", "raster-opacity", on ? 0.22 : undefined);
     paint("trail-glow", "line-opacity", on ? 0.55 : undefined);
     paint("trail", "line-opacity", on ? 0.95 : undefined);
     paint("train-glow", "circle-opacity", on ? 0.55 : undefined);
@@ -597,7 +607,7 @@
           var env = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map(function (v) { return v.toFixed(4); }).join(",");
           fetch(NARN + "?where=1%3D1&geometry=" + env + "&geometryType=esriGeometryEnvelope&inSR=4326&spatialRel=esriSpatialRelIntersects&outFields=RROWNER1,RROWNER2,RROWNER3,TRKRGHTS1,TRKRGHTS2,TRKRGHTS3,TRKRGHTS4,TRKRGHTS5,TRKRGHTS6,TRKRGHTS7,TRKRGHTS8,TRKRGHTS9,SUBDIV,DIVISION,YARDNAME&outSR=4326&resultRecordCount=4000&f=geojson")
             .then(function (r) { return r.json(); }).then(function (d) {
-              (d.features || []).forEach(function (f) { f.properties.color = ownerColor(f.properties.RROWNER1); });
+              (d.features || []).forEach(function (f) { f.properties.color = LINE || ownerColor(f.properties.RROWNER1); });
               map.getSource("narn").setData(d);
             }).catch(function () {});
         }
