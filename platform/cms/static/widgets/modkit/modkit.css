@@ -65,3 +65,7 @@ html[data-theme="dark"] .tw-mod .tw-status.tw-ok { color: #6ee7b7; } html[data-t
   color: var(--m-i); font: inherit; font-weight: 700; cursor: pointer; }
 .tw-mod .tw-more:hover { border-style: solid; }
 .tw-mod .tw-more:focus-visible { outline: 3px solid var(--m-a); outline-offset: 2px; }
+
+/* long lists: "Show more" (modkit.js) */
+.tw-mod .tw-showmore { display: block; margin: 18px auto 0; padding: 10px 20px; }
+.tw-mod .tw-showmore[hidden] { display: none; }

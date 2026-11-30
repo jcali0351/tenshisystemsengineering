@@ -8,29 +8,43 @@
      with optional data-tw-text, all inside one [data-tw-filterable]. */
   function wireFilters(root) {
     if (root._tw) return; root._tw = true;
-    var key = "", text = "";
+    var key = "", text = "", PAGE = 48, limit = PAGE, moreBtn = null;
+    /* Long lists (over 60 items) show 48 at a time with a "Show more" button; filters and search reset the count. */
     var apply = function (announce) {
       var items = $$("[data-tw-tags]", root), shown = 0;
       items.forEach(function (it) {
         var tags = (it.dataset.twTags || "").split("|"), hay = (it.dataset.twText || it.textContent || "").toLowerCase();
         var ok = (!key || tags.indexOf(key) >= 0) && (!text || hay.indexOf(text) >= 0);
-        it.hidden = !ok; if (ok) shown++;
+        if (ok) shown++;
+        it.hidden = !ok || (items.length > 60 && shown > limit);
       });
+      if (items.length > 60) {
+        if (!moreBtn) {
+          moreBtn = document.createElement("button"); moreBtn.type = "button"; moreBtn.className = "tw-more tw-showmore";
+          var last = items[items.length - 1].parentNode;
+          (last.closest("table") || last).insertAdjacentElement("afterend", moreBtn);
+          moreBtn.addEventListener("click", function () { limit += PAGE; apply(false); });
+        }
+        var left = Math.max(0, shown - limit);
+        moreBtn.hidden = !left;
+        moreBtn.textContent = "Show " + Math.min(PAGE, left) + " more (" + left + " left)";
+      }
       var out = root.querySelector("[data-tw-shown]");
       if (out && announce) out.textContent = shown === items.length ? "Showing all " + items.length : "Showing " + shown + " of " + items.length;
     };
     root.addEventListener("click", function (e) {
       var chip = e.target.closest("[data-tw-filter]");
       if (!chip || !root.contains(chip)) return;
-      key = chip.dataset.twFilter;
+      key = chip.dataset.twFilter; limit = PAGE;
       $$("[data-tw-filter]", root).forEach(function (c) { c.setAttribute("aria-pressed", String(c === chip)); });
       apply(true);
     });
     root.addEventListener("input", function (e) {
       if (!e.target.matches("[data-tw-search]")) return;
-      text = e.target.value.trim().toLowerCase(); apply(true);
+      text = e.target.value.trim().toLowerCase(); limit = PAGE; apply(true);
     });
     $$(".tw-chips", root).forEach(fold);
+    if ($$("[data-tw-tags]", root).length > 60) apply(false);
   }
 
   /* Long chip bars fold to two rows with a "Show all" button; opening it, or choosing a chip, keeps them all in view. */
