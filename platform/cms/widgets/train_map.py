@@ -1,0 +1,134 @@
+"""
+widgets/train_map.py: a live map of U.S. passenger trains (made for the Only Trains site, usable on any site).
+
+The visitor's browser reads the railroads' public feeds directly; nothing is fetched or stored by the CMS:
+  Amtrak, Brightline and VIA Rail   the open Amtraker API (api-v3.amtraker.com), every 60 s
+  MBTA Commuter Rail                the MBTA V3 API (no key, 20 requests a minute per visitor), every 30 s
+  Long Island Rail Road, Metro-North  the MTA's GTFS-realtime feeds (protocol buffers, read in train-map.js), every 30 s
+Freight railroads publish no positions, so they are never on the map.
+
+Base map: OpenFreeMap vector tiles (OpenStreetMap data) drawn with MapLibre GL (vendored in static/widgets/train_map,
+BSD-3). Rail lines: OpenRailwayMap raster tiles (CC BY-SA). Their hosts are added to the Content-Security-Policy only
+on pages with this block (csp below), plus worker-src blob: for MapLibre's web worker.
+
+Layouts: "full" (train list, search, railroad filters and a details panel beside the map; deep links ?t=<train>,
+?at=lat,lng,zoom, ?op=amtrak,mbta) and "compact" (just the map and a count; clicking a train opens the full map page).
+"""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from markupsafe import Markup, escape
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from . import Widget, WidgetContext, block_uid, register
+
+OPERATORS = ["amtrak", "brightline", "via", "mbta", "lirr", "mnr"]
+HEIGHTS = {"medium": "460px", "large": "640px", "screen": "calc(100vh - 140px)"}
+FEEDS = ["https://api-v3.amtraker.com", "https://api-v3.mbta.com", "https://api-endpoint.mta.info"]
+MAP_HOSTS = ["https://tiles.openfreemap.org", "https://a.tiles.openrailwaymap.org", "https://b.tiles.openrailwaymap.org",
+             "https://c.tiles.openrailwaymap.org"]
+SAFETY = "Watch trains from public places only. Tracks and yards are private property and dangerous."
+
+
+class TrainMapConfig(BaseModel):
+    model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
+    heading: str = Field("", max_length=120, json_schema_extra={"label": "Heading (empty = none)"})
+    intro: str = Field("", max_length=600, json_schema_extra={"label": "Intro", "type": "textarea"})
+    layout: Literal["full", "compact"] = Field("full", json_schema_extra={
+        "label": "Layout", "options": [["full", "Full: train list, search and details beside the map"],
+                                       ["compact", "Compact: just the map and a live count"]]})
+    height: Literal["medium", "large", "screen"] = Field("screen", json_schema_extra={
+        "label": "Height", "options": [["medium", "Medium"], ["large", "Large"], ["screen", "Fill the screen"]]})
+    full_page: str = Field("live-map", max_length=200, json_schema_extra={
+        "label": "Compact map: page with the full map (clicking a train opens it)", "type": "link"})
+
+    @field_validator("full_page")
+    @classmethod
+    def _link(cls, v):
+        from . import clean_link
+        return clean_link(v)
+    railroads: str = Field(",".join(OPERATORS), max_length=80, json_schema_extra={
+        "label": "Railroads to show at first (any of: amtrak, brightline, via, mbta, lirr, mnr)"})
+    rail_lines: bool = Field(True, json_schema_extra={"label": "Show every railroad line (OpenRailwayMap) at first"})
+    safety_banner: bool = Field(True, json_schema_extra={"label": "Show the safety banner on the map"})
+    latitude: str = Field("", max_length=20, json_schema_extra={"label": "Start at latitude (empty = the whole U.S.)"})
+    longitude: str = Field("", max_length=20, json_schema_extra={"label": "Start at longitude"})
+    zoom: str = Field("", max_length=5, json_schema_extra={"label": "Start zoom (3 = country, 10 = city)"})
+
+    @field_validator("railroads", mode="before")
+    @classmethod
+    def _ops(cls, v):
+        parts = v if isinstance(v, list) else str(v or "").replace(" ", ",").split(",")
+        out = [p.strip().lower() for p in parts if p.strip().lower() in OPERATORS]
+        return ",".join(dict.fromkeys(out)) or ",".join(OPERATORS)
+
+    @field_validator("latitude", "longitude", "zoom")
+    @classmethod
+    def _num(cls, v, info):
+        v = str(v or "").strip().replace(",", ".")
+        if not v:
+            return ""
+        try:
+            f = float(v)
+        except ValueError:
+            raise ValueError(f"{info.field_name} is a number") from None
+        lo, hi = {"latitude": (-90, 90), "longitude": (-180, 180), "zoom": (2, 16)}[info.field_name]
+        if not lo <= f <= hi:
+            raise ValueError(f"{info.field_name} must be between {lo} and {hi}")
+        return f"{f:.5f}".rstrip("0").rstrip(".")
+
+
+def render(block: dict, ctx: WidgetContext) -> Markup:
+    from . import get
+    cfg: TrainMapConfig = get("train_map").config_for(block.get("data"))
+    uid = block_uid(block)
+    full = cfg.layout == "full"
+    at = f"{cfg.latitude},{cfg.longitude}" + (f",{cfg.zoom}" if cfg.zoom else "") if cfg.latitude and cfg.longitude else ""
+    attrs = (f' data-live data-mini="{0 if full else 1}" data-ops="{escape(cfg.railroads)}"'
+             f' data-rails="{1 if cfg.rail_lines else 0}" data-at="{escape(at)}"'
+             f' data-full="{escape(ctx.link(cfg.full_page) if cfg.full_page else "")}"')
+    head = ""
+    if cfg.heading or cfg.intro:
+        head = (f'<div class="wrap tm-intro">' + (f'<h2 id="tm-{uid}-h" data-edit="heading">{escape(cfg.heading)}</h2>' if cfg.heading else "")
+                + (f'<p data-edit="intro">{escape(cfg.intro)}</p>' if cfg.intro else "") + "</div>")
+    banner = f'<div class="lv-banner">&#9888; {escape(SAFETY)}</div>' if cfg.safety_banner else ""
+    fallback = ('<div class="lv-fallback"><div><p><b>The live map couldn\'t load.</b></p>'
+                "<p>Check your connection and reload the page.</p></div></div>")
+    mapbox = (f'<div class="lv-mapwrap"><div class="lv-map" role="region" aria-label="Live map of passenger trains'
+              f'{". The train list is the keyboard alternative." if full else ""}"></div>{banner}'
+              + ('<div class="lv-mapbtns"><button type="button" class="lv-rails" aria-pressed="true">Rail lines</button></div>' if full else "")
+              + f"{fallback}</div>")
+    if full:
+        side = ('<aside class="lv-side" aria-label="Trains"><div class="lv-head">'
+                '<p class="lv-title"><span class="live-dot" aria-hidden="true"></span>Live trains</p>'
+                '<p class="lv-sum"><b class="lv-count">…</b> trains reporting · <b class="lv-moving">…</b> moving</p>'
+                '<p class="lv-sum lv-updated" aria-live="polite">Connecting to the feeds…</p></div>'
+                '<div class="lv-tabs" role="group" aria-label="View"><button type="button" data-lv-tab="list" aria-pressed="false">List</button>'
+                '<button type="button" data-lv-tab="map" aria-pressed="true">Map</button></div>'
+                '<div class="lv-body"><div class="lv-ops" role="group" aria-label="Railroads to show"></div>'
+                f'<div class="lv-tools"><label class="lv-hide" for="tm-{uid}-q">Find a train</label>'
+                f'<input id="tm-{uid}-q" class="lv-q" type="search" placeholder="Find a train, route or station" autocomplete="off">'
+                '<div class="lv-row"><span class="lv-listcount" aria-live="polite"></span>'
+                '<label><input type="checkbox" class="lv-inview"> Only trains in view</label></div></div>'
+                '<ul class="lv-list" aria-label="Train list"></ul><div class="lv-detail" aria-live="polite"></div>'
+                '<p class="lv-note">Passenger trains only: U.S. freight railroads don\'t publish train positions. '
+                "Positions come from each railroad's public feed and can lag a few minutes.</p></div></aside>")
+        body = f'<div class="live live-full tm-live" style="--tm-h:{HEIGHTS[cfg.height]}" data-view="map"{attrs}>{side}{mapbox}</div>'
+    else:
+        body = (f'<div class="live tm-live tm-compact" style="--tm-h:{HEIGHTS["medium"] if cfg.height == "screen" else HEIGHTS[cfg.height]}"{attrs}>'
+                f'{mapbox}<p class="tm-badge"><span class="live-dot" aria-hidden="true"></span><b class="lv-count">…</b> trains live</p></div>')
+    labelled = f' aria-labelledby="tm-{uid}-h"' if cfg.heading else ""
+    return Markup(f'<section class="band tw-train-map"{labelled}>{head}<div class="tm-outer">{body}</div></section>')
+
+
+register(Widget(
+    name="train_map", label="Live train map",
+    about="Amtrak, Brightline, VIA Rail, MBTA, LIRR and Metro-North trains moving on a map in real time, from the railroads' public feeds.",
+    config=TrainMapConfig, render=render,
+    assets=["maplibre-gl.css", "train-map.css", "maplibre-gl.js", "train-map.js"],
+    csp={"connect-src": FEEDS + MAP_HOSTS, "img-src": MAP_HOSTS, "worker-src": ["'self'", "blob:"], "child-src": ["blob:"]},
+    hint="No key needed. Train positions come straight from the railroads' public feeds to the visitor's browser. "
+         "Freight railroads don't publish positions, so only passenger trains appear.",
+))

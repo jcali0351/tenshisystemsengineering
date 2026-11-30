@@ -433,6 +433,7 @@ from . import events, hours, appointments  # noqa: E402,F401  (modules: calendar
 from . import testimonials, review_form, trust_badges, case_studies  # noqa: E402,F401  (modules: testimonials and trust)
 from . import social_feed, share_buttons, link_in_bio, autopost  # noqa: E402,F401  (modules: social)
 from . import popup, newsletter, news, price_list, team, jobs, locations  # noqa: E402,F401  (modules: extras)
+from . import train_map  # noqa: E402,F401  (live train map, made for Only Trains)
 from . import demo_ribbon  # noqa: E402,F401  (demo sites)
 
 # The global header and footer (cms/chrome.py) bring their CSS like a widget, so it's linked and deployed the same way.

@@ -663,11 +663,13 @@ def test_newsletter_without_key_saves_leads_and_with_key_goes_to_the_provider(cm
 
 
 def test_news_price_list_team_and_jobs(cms):
-    from datetime import date, timedelta
+    from datetime import timedelta
+    from cms import sitetime
     c, sid = cms
     db.run("INSERT INTO posts (site_id, title, slug, excerpt, status, published_at, created_at, updated_at) VALUES (?, 'Rye is back', 'rye-is-back', 'Our dark rye returns.', 'published', ?, ?, ?)",
            sid, db.now(), db.now(), db.now())
-    yesterday, later = (date.today() - timedelta(days=1)).isoformat(), (date.today() + timedelta(days=30)).isoformat()
+    today = sitetime.now(sid).date()      # the site's own date (jobs.py closes listings by it), not the test machine's UTC date
+    yesterday, later = (today - timedelta(days=1)).isoformat(), (today + timedelta(days=30)).isoformat()
     assert _put(c, sid, "index", [
         {"id": "nw1", "type": "news", "data": {"layout": "headlines"}},
         {"id": "pl1", "type": "price_list", "data": {"heading": "Menu", "sections": [
