@@ -176,6 +176,49 @@ def render_entry(block: dict, ctx: WidgetContext) -> Markup:
                   + long + (f'<div class="tw-entry-more">{gallery}</div>' if gallery else "") + "</div></article>")
 
 
+def _plain(v) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", str(v or ""))).strip()
+
+
+def _clip(s: str, n: int) -> str:
+    """Cut at a word boundary, with an ellipsis, so a description never ends mid-word."""
+    if len(s) <= n:
+        return s
+    cut = s[:n - 1].rsplit(" ", 1)[0].rstrip(",;:–-")
+    return cut + "…"
+
+
+def entry_seo(t, e, site_name: str) -> tuple[str, str]:
+    """The search title and description of an entry's page. An entry's own seo_title / seo_description data win; otherwise
+    the title says what and where it is ("Southern Pacific 4449: Steam locomotive in Portland, Oregon | Only Trains"),
+    shortened step by step to stay near the 70 characters search results show, and the description is the first
+    summary or text field, cut at a word."""
+    d = e.get("data") or {}
+    names = {f["name"] for f in t["fields"]}
+    kind = next((_plain(d.get(n)) for n in ("type", "kind") if n in names and d.get(n)), "") or (t.get("singular") or "")
+    where = ", ".join(x for x in (_plain(d.get(n)) for n in ("place", "state") if n in names) if x)
+    if not where:
+        where = next((_plain(d.get(n)) for n in ("country",) if n in names and d.get(n)), "")
+    name = e["title"]
+    if kind and kind.lower() in name.lower():
+        kind = ""
+    tail = f" | {site_name}" if site_name else ""
+    options = []
+    if kind and where:
+        options += [f"{name}: {kind} in {where}{tail}", f"{name}: {kind} in {where}"]
+    if kind:
+        options += [f"{name}: {kind}{tail}"]
+    if where:
+        options += [f"{name}, {where}{tail}"]
+    options += [f"{name}{tail}", name]
+    title = _plain(d.get("seo_title")) or next((o for o in options if len(o) <= 70), name)
+    texts = [_plain(d.get(f["name"])) for f in t["fields"] if f["name"] not in ("seo_title", "seo_description") and f["type"] == "textarea"]
+    texts += [_plain(d.get(f["name"])) for f in t["fields"] if f["name"] not in ("seo_title", "seo_description") and f["type"] == "rich"]
+    texts += [_plain(d.get(f["name"])) for f in t["fields"] if f["name"] not in ("seo_title", "seo_description") and f["type"] == "text"]
+    desc = _plain(d.get("seo_description")) or next((x for x in texts if len(x) >= 40), "") or next((x for x in texts if x), "")
+    return title, _clip(desc, 155)
+
+
 def extra_pages(renderer, pages) -> list[dict]:
     site_id = renderer.site.get("id")
     if not site_id:
@@ -185,8 +228,8 @@ def extra_pages(renderer, pages) -> list[dict]:
         if not t["detail_pages"]:
             continue
         for e in ct.entries(t["id"], published_only=renderer.mode != "preview"):
-            desc = next((str(e["data"].get(f["name"]) or "")[:155] for f in t["fields"] if f["type"] in ("textarea", "text") and e["data"].get(f["name"])), "")
-            out.append({"slug": ct.page_slug(t, e), "title": e["title"], "in_menu": 0, "seo_title": f"{e['title']} · {renderer.site.get('name', '')}",
+            title, desc = entry_seo(t, e, renderer.site.get("name", ""))
+            out.append({"slug": ct.page_slug(t, e), "title": e["title"], "in_menu": 0, "seo_title": title,
                         "seo_description": desc, "blocks": [{"id": f"en{e['id']}", "type": "entry", "data": {"entry_id": e["id"]}}]})
     return out
 
