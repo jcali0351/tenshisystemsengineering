@@ -134,15 +134,20 @@ def render(block: dict, ctx: WidgetContext) -> Markup:
     else:
         body = f'<div class="tw-cl tw-cl-{cfg.layout}" style="--m-cols:{cfg.columns}">{"".join(items)}</div>'
     bar = ""
-    keys = []
+    keys, groups = [], []
     for f in filt:
         vals = f.get("options") if f["type"] == "select" else sorted({str(e["data"].get(f["name"])) for e in rows if e["data"].get(f["name"])})
         if f["type"] == "checkbox":
             vals = ["True"]
-        keys += [(v, (f["label"] if f["type"] == "checkbox" else v)) for v in (vals or [])]
+        present = {str(e["data"].get(f["name"]) or "") for e in rows}
+        gkeys = [(v, (f["label"] if f["type"] == "checkbox" else v)) for v in (vals or []) if v in present]
+        keys += gkeys
+        groups.append((f["label"], gkeys))
     if rows and (keys or cfg.search):
         from . import modkit
-        bar = str(modkit.chip_bar(keys, t["name"], search=f"Search {t['name'].lower()}" if cfg.search else ""))
+        # two or more filter fields: one row of chips per field, and the rows combine
+        bar = str(modkit.chip_bar(keys, t["name"], search=f"Search {t['name'].lower()}" if cfg.search else "",
+                                  groups=groups if len([g for g in groups if g[1]]) > 1 else None))
     heading = cfg.heading or t["name"]
     return Markup(f'<section class="band tw-mod tw-collection" aria-labelledby="cl-{uid}-h"><div class="wrap" data-tw-filterable>'
                   f'<div class="tw-head"><h2 id="cl-{uid}-h" data-edit="heading">{escape(heading)}</h2></div>'

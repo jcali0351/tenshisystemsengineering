@@ -8,13 +8,22 @@
      with optional data-tw-text, all inside one [data-tw-filterable]. */
   function wireFilters(root) {
     if (root._tw) return; root._tw = true;
-    var key = "", text = "", PAGE = 48, limit = PAGE, moreBtn = null;
+    /* sel: the chosen key per chip row; a chip with data-tw-group="n" must equal an item's n-th tag (rows combine),
+       a chip without a group matches any of its tags. */
+    var sel = {}, text = "", PAGE = 48, limit = PAGE, moreBtn = null;
+    var match = function (tags) {
+      for (var g in sel) {
+        if (!sel[g]) continue;
+        if (g === "" ? tags.indexOf(sel[g]) < 0 : tags[+g] !== sel[g]) return false;
+      }
+      return true;
+    };
     /* Long lists (over 60 items) show 48 at a time with a "Show more" button; filters and search reset the count. */
     var apply = function (announce) {
       var items = $$("[data-tw-tags]", root), shown = 0;
       items.forEach(function (it) {
         var tags = (it.dataset.twTags || "").split("|"), hay = (it.dataset.twText || it.textContent || "").toLowerCase();
-        var ok = (!key || tags.indexOf(key) >= 0) && (!text || hay.indexOf(text) >= 0);
+        var ok = match(tags) && (!text || hay.indexOf(text) >= 0);
         if (ok) shown++;
         it.hidden = !ok || (items.length > 60 && shown > limit);
       });
@@ -35,8 +44,9 @@
     root.addEventListener("click", function (e) {
       var chip = e.target.closest("[data-tw-filter]");
       if (!chip || !root.contains(chip)) return;
-      key = chip.dataset.twFilter; limit = PAGE;
-      $$("[data-tw-filter]", root).forEach(function (c) { c.setAttribute("aria-pressed", String(c === chip)); });
+      var g = chip.dataset.twGroup || "";
+      sel[g] = chip.dataset.twFilter; limit = PAGE;
+      $$("[data-tw-filter]", root).forEach(function (c) { if ((c.dataset.twGroup || "") === g) c.setAttribute("aria-pressed", String(c === chip)); });
       apply(true);
     });
     root.addEventListener("input", function (e) {

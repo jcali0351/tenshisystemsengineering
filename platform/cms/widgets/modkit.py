@@ -32,8 +32,26 @@ def stars(rating, label=True) -> Markup:
                   if label else f'<span class="tw-stars" aria-hidden="true">{"★" * full}{"☆" * (5 - full)}</span>')
 
 
-def chip_bar(keys: list[tuple[str, str]], label: str, all_label: str = "All", search: str = "") -> Markup:
-    """Filter chips (and an optional search box) for the items inside the same [data-tw-filterable]."""
+def chip_bar(keys: list[tuple[str, str]], label: str, all_label: str = "All", search: str = "",
+             groups: list[tuple[str, list[tuple[str, str]]]] | None = None) -> Markup:
+    """Filter chips (and an optional search box) for the items inside the same [data-tw-filterable]. With `groups`
+    ([(group label, [(key, label) …]) …], the n-th group matching the n-th |-separated tag of each item), each group is
+    its own row with its own "All", and choices in different rows combine (Status: Operating + Era: 1980s)."""
+    if groups and len(groups) > 1:
+        box = (f'<label class="tw-search"><span class="tw-sr">{escape(search)}</span><input type="search" data-tw-search placeholder="{escape(search)}"></label>'
+               if search else "")
+        rows = ""
+        for g, (glabel, gkeys) in enumerate(groups):
+            if not gkeys:
+                continue
+            chips = "".join(f'<button type="button" class="tw-chip" data-tw-group="{g}" data-tw-filter="{escape(k)}" aria-pressed="false">{escape(v)}</button>'
+                            for k, v in gkeys)
+            rows += (f'<div class="tw-chips tw-chips-group" role="group" aria-label="{escape(glabel)}"><span class="tw-chips-label">{escape(glabel)}</span>'
+                     f'<button type="button" class="tw-chip" data-tw-group="{g}" data-tw-filter="" aria-pressed="true">{escape(all_label)}</button>{chips}</div>')
+        return Markup(f'<div class="tw-bar tw-bar-groups" role="group" aria-label="{escape(label)}">{box}{rows}'
+                      f'<p class="tw-shown tw-sr" data-tw-shown aria-live="polite"></p></div>')
+    if groups:
+        keys = groups[0][1]
     if not keys and not search:
         return Markup("")
     chips = "".join(f'<button type="button" class="tw-chip" data-tw-filter="{escape(k)}" aria-pressed="false">{escape(v)}</button>' for k, v in keys)
