@@ -63,7 +63,7 @@ def test_settings_are_checked(cms):
     r = _put(c, sid, "about", [{"id": "t1", "type": "train_map", "data": {"latitude": "40.75", "longitude": "-73.99", "zoom": "9", "railroads": ""}}])
     assert r.status_code == 200, r.text
     html = c.get(f"/sites/{sid}/preview/about").text
-    assert 'data-at="40.75,-73.99,9"' in html and 'data-ops="amtrak,brightline,via,mbta,lirr,mnr,septa,finland,norway"' in html
+    assert 'data-at="40.75,-73.99,9"' in html and 'data-ops="' + ",".join(train_map_ops()) + '"' in html
 
 
 def test_feed_hosts_only_on_train_map_pages(cms, tmp_path):
@@ -155,3 +155,47 @@ def test_electrification_and_gauge_buttons(cms):
     assert _put(c, sid, "about", [{"id": "t1", "type": "train_map", "data": {"atlas": True}}]).status_code == 200
     html = c.get(f"/sites/{sid}/preview/about").text
     assert 'data-atlas-layer="elec"' in html and 'data-atlas-layer="gauge"' in html and "lv-legend-gauge" in html
+
+
+def _pb_field(f, t, v):
+    def varint(n):
+        b = bytearray()
+        while True:
+            x = n & 127
+            n >>= 7
+            b.append(x | (128 if n else 0))
+            if not n:
+                return bytes(b)
+    import struct
+    key = varint((f << 3) | t)
+    if t == 0:
+        return key + varint(v)
+    if t == 5:
+        return key + struct.pack("<f", v)
+    v = v.encode() if isinstance(v, str) else v
+    return key + varint(len(v)) + v
+
+
+def test_gtfs_relay_reader_and_irish_rail():
+    from cms.widgets import train_map as tm
+    def vehicle(eid, route, lat, lon):
+        trip = _pb_field(1, 2, "T" + eid) + _pb_field(5, 2, route)
+        pos = _pb_field(1, 5, lat) + _pb_field(2, 5, lon) + _pb_field(3, 5, 90.0)
+        veh = _pb_field(1, 2, trip) + _pb_field(2, 2, pos) + _pb_field(5, 0, 1700000000) + _pb_field(8, 2, _pb_field(2, 2, "L" + eid))
+        return _pb_field(2, 2, _pb_field(1, 2, eid) + _pb_field(4, 2, veh))
+    feed = _pb_field(1, 2, _pb_field(1, 2, "2.0")) + vehicle("1", "A", 39.75, -104.8) + vehicle("2", "15", 39.7, -104.9)
+    got = tm.gtfs_vehicles(feed, {"A", "B", "G", "N"})
+    assert len(got) == 1 and got[0]["route"] == "A" and got[0]["label"] == "L1" and got[0]["trip"] == "T1" and abs(got[0]["lat"] - 39.75) < 1e-3
+    assert len(tm.gtfs_vehicles(feed)) == 2
+    xml = (b'<?xml version="1.0"?><ArrayOfObjTrainPositions xmlns="http://api.irishrail.ie/realtime/"><objTrainPositions>'
+           b'<TrainStatus>R</TrainStatus><TrainLatitude>53.35</TrainLatitude><TrainLongitude>-6.25</TrainLongitude><TrainCode>E123</TrainCode>'
+           b'<PublicMessage>E123\\nHowth to Bray\\n5 mins late</PublicMessage><Direction>Southbound</Direction></objTrainPositions>'
+           b'<objTrainPositions><TrainStatus>N</TrainStatus><TrainLatitude>0</TrainLatitude><TrainLongitude>0</TrainLongitude></objTrainPositions></ArrayOfObjTrainPositions>')
+    rows = tm.irish_rail_trains(xml)
+    assert rows == [{"code": "E123", "lat": 53.35, "lon": -6.25, "status": "R", "direction": "Southbound", "route": "Howth to Bray", "message": "5 mins late"}]
+    assert set(tm.GTFS_FEEDS) == {"marc", "rtd", "capmetro"} and all(f["url"].startswith("https://") for f in tm.GTFS_FEEDS.values())
+
+
+def train_map_ops():
+    from cms.widgets import train_map as tm
+    return tm.OPERATORS

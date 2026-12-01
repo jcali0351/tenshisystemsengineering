@@ -11,12 +11,19 @@ assets.py: makes a published site light and cacheable. Runs once at the end of e
        file>. The address changes when the file changes, so the server can say "keep this for a year" (app.py).
 
     4. Font preloads: the page's first two WOFF2 fonts are announced in <head> so they don't swap in late and shift the text.
+    5. Pictures named in a page's HTML: a file of the site's Media Center written straight into rich text or Custom HTML
+       (<img src="media/x-800.webp">, a <picture>'s srcset, a JSON file the site's scripts read) is copied into the build
+       too, not only the pictures chosen in a block's picture field.
+    6. AVIF, when the server's Pillow can write it (PIL.features.check("avif")): a <picture> whose WebP <source> lists
+       local media/ copies gets an AVIF <source> in front, made once and kept in DATA_DIR/opt-cache/<site>/ so later
+       builds copy instead of encoding again. Without AVIF support nothing changes.
 
 Nothing here touches the editor's data: it only edits the finished build folder.
 """
 
 import hashlib
 import re
+import shutil
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -209,11 +216,126 @@ def preload_fonts(out: Path, limit=2):
     return done
 
 
-def optimize_build(out):
-    """Run all three steps on a finished build folder. Returns a short report (for the build log)."""
+MEDIA_REF = re.compile(r"""(?<![\w/.-])media/([A-Za-z0-9][A-Za-z0-9._-]{0,200}\.(?:png|jpe?g|webp|gif|svg|avif|mp4|webm|pdf))(?![\w.-])""", re.I)
+
+
+def copy_referenced_media(out: Path, media_src) -> int:
+    """Step 5. Returns how many files were copied in."""
+    if not media_src:
+        return 0
+    src = Path(media_src)
+    if not src.is_dir():
+        return 0
+    names = set()
+    files = list(out.glob("*.html")) + [f for f in out.rglob("*.json") if not f.name.startswith(".")] + list(out.glob("*.js"))
+    for f in files:
+        try:
+            names.update(MEDIA_REF.findall(f.read_text(encoding="utf-8", errors="ignore")))
+        except OSError:
+            continue
+    copied = 0
+    for name in sorted(names):
+        target, source = out / "media" / name, src / name
+        if not target.exists() and source.is_file():
+            target.parent.mkdir(exist_ok=True)
+            shutil.copy2(source, target)
+            copied += 1
+    return copied
+
+
+def avif_supported() -> bool:
+    try:
+        from PIL import features
+        return bool(features.check("avif"))
+    except Exception:
+        return False
+
+
+PICTURE = re.compile(r"<picture\b[^>]*>.*?</picture>", re.I | re.S)
+WEBP_SOURCE = re.compile(r"""<source\b[^>]*\btype\s*=\s*["']image/webp["'][^>]*>""", re.I)
+MAX_AVIF_PER_BUILD = 400
+
+
+def add_avif_sources(out: Path, cache_dir=None) -> int:
+    """Step 6. Returns how many <picture>s got an AVIF source."""
+    if not avif_supported():
+        return 0
+    from PIL import Image
+    cache = Path(cache_dir) if cache_dir else None
+    if cache:
+        cache.mkdir(parents=True, exist_ok=True)
+    budget = [MAX_AVIF_PER_BUILD]
+
+    def avif_for(webp: Path):
+        target = webp.with_suffix(".avif")
+        if target.exists():
+            return target
+        cached = cache / target.name if cache else None
+        if cached and cached.is_file() and cached.stat().st_mtime >= webp.stat().st_mtime:
+            shutil.copy2(cached, target)
+            return target
+        if budget[0] <= 0:
+            return None
+        budget[0] -= 1
+        try:
+            with Image.open(webp) as img:
+                img.load()
+                img.save(target, "AVIF", quality=55, speed=6)
+        except Exception:
+            target.unlink(missing_ok=True)
+            return None
+        if cached:
+            shutil.copy2(target, cached)
+        return target
+
+    done = 0
+    for page in sorted(out.glob("*.html")):
+        text = page.read_text(encoding="utf-8", errors="ignore")
+        if "<picture" not in text.lower():
+            continue
+
+        def fix(m):
+            nonlocal done
+            pic = m.group(0)
+            if re.search(r"""type\s*=\s*["']image/avif["']""", pic, re.I):
+                return pic
+            src = WEBP_SOURCE.search(pic)
+            if not src:
+                return pic
+            tag = src.group(0)
+            srcset = _attr(tag, "srcset") or ""
+            parts = [x.strip() for x in srcset.split(",") if x.strip()]
+            new_parts = []
+            for part in parts:
+                url, *rest = part.split()
+                bare = url.split("?")[0]
+                if not _local(bare) or not bare.lower().endswith(".webp"):
+                    return pic
+                path = _resolve(out, bare, out.resolve())
+                made = avif_for(path) if path else None
+                if not made:
+                    return pic
+                new_parts.append(" ".join([bare[:-5] + ".avif"] + rest))
+            if not new_parts:
+                return pic
+            avif = re.sub(r"""\bsrcset\s*=\s*(["']).*?\1""", lambda _: f'srcset="{", ".join(new_parts)}"', tag, count=1, flags=re.I | re.S)
+            avif = re.sub(r"""\btype\s*=\s*["']image/webp["']""", 'type="image/avif"', avif, count=1, flags=re.I)
+            done += 1
+            return pic.replace(tag, avif + tag, 1)
+
+        new = PICTURE.sub(fix, text)
+        if new != text:
+            page.write_text(new, encoding="utf-8")
+    return done
+
+
+def optimize_build(out, media_src=None, cache_dir=None):
+    """Run every step on a finished build folder. Returns a short report (for the build log)."""
     out = Path(out)
     root = out.resolve()
-    report = {"copies": make_copies(out)}
+    report = {"media_copied": copy_referenced_media(out, media_src)}
+    report["copies"] = make_copies(out)
+    report["avif"] = add_avif_sources(out, cache_dir)
     cache = {}
     sized = 0
     for page in sorted(out.glob("*.html")):

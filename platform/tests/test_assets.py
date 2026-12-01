@@ -71,3 +71,64 @@ def test_font_preload_matches_stamped_url(tmp_path):
     import re
     pre = re.search(r'<link rel="preload" as="font" type="font/woff2" href="(fonts/f\.woff2\?v=[0-9a-f]+)" crossorigin>', html)
     assert pre and f'url("{pre.group(1)}")' in html                      # the very same address, or the font would load twice
+
+
+def test_media_named_in_html_is_copied_and_gets_avif(tmp_path):
+    src = tmp_path / "library"
+    src.mkdir()
+    photo = Image.effect_noise((900, 600), 60).convert("RGB")
+    photo.save(src / "train-abc.jpg", quality=90)
+    for w in (320, 800):
+        p = photo.copy()
+        p.thumbnail((w, w))
+        p.save(src / f"train-abc-{w}.webp", "WEBP")
+    (src / "secret.txt").write_text("not a picture")
+    out = tmp_path / "build"
+    out.mkdir()
+    (out / "post-x.html").write_text(
+        '<html><head></head><body><main><figure class="ot-fig r"><picture><source type="image/webp" '
+        'srcset="media/train-abc-320.webp 320w, media/train-abc-800.webp 800w" sizes="400px">'
+        '<img src="media/train-abc.jpg" width="900" height="600" alt="a" loading="lazy"></picture></figure>'
+        '<a href="media/secret.txt">x</a><img src="media/../tenshi.db"></main></body></html>')
+    (out / "list.json").write_text('[{"src": "media/train-abc-320.webp"}]')
+    report = assets.optimize_build(out, src, tmp_path / "cache")
+    assert report["media_copied"] == 3
+    assert (out / "media" / "train-abc.jpg").exists() and (out / "media" / "train-abc-800.webp").exists()
+    assert not (out / "media" / "secret.txt").exists()
+    html = (out / "post-x.html").read_text()
+    if assets.avif_supported():
+        assert report["avif"] == 1 and (out / "media" / "train-abc-800.avif").exists()
+        assert html.index('type="image/avif"') < html.index('type="image/webp"')
+        assert "media/train-abc-320.avif?v=" in html and (tmp_path / "cache" / "train-abc-800.avif").exists()
+        again = tmp_path / "build2"
+        again.mkdir()
+        (again / "p.html").write_text('<html><head></head><body><picture><source type="image/webp" srcset="media/train-abc-800.webp 800w"><img src="media/train-abc.jpg"></picture></body></html>')
+        assets.optimize_build(again, src, tmp_path / "cache")                  # from the cache: no new encode needed
+        assert (again / "media" / "train-abc-800.avif").exists()
+        assets.optimize_build(out, src, tmp_path / "cache")
+        assert (out / "post-x.html").read_text().count('type="image/avif"') == 1   # never twice
+    else:
+        assert report["avif"] == 0 and 'type="image/avif"' not in html
+
+
+def test_seo_head_tags_and_h1():
+    from cms import seo_head
+    page = ('<!doctype html><html lang="de"><head><title>T</title><meta property="og:title" content="Only Trains — Welt | Only Trains">'
+            '<link rel="alternate" hreflang="en" href="https://ot.example/"><link rel="alternate" hreflang="de" href="https://ot.example/de.html">'
+            '</head><body><header><h2>menu</h2></header><main><section class="band"><div class="wrap"><h2 data-edit="heading">Locomotives</h2>'
+            '<img src="__visit?p=x" width="1" height="1"><img src="media/loco-800.webp" alt="A loco" width="800" height="500"></div></section></main></body></html>')
+    assert "<h1" not in seo_head.apply(page, base_url="https://ot.example/", file="de-locomotives.html", site_name="Only Trains")
+    out = seo_head.apply(page, base_url="https://ot.example/", file="de-locomotives.html", site_name="Only Trains", h1=True)
+    head = out[:out.index("</head>")]
+    assert '<link rel="canonical" href="https://ot.example/de-locomotives.html">' in head
+    assert 'og:url" content="https://ot.example/de-locomotives.html"' in head and 'og:locale" content="de_DE"' in head
+    assert 'og:image" content="https://ot.example/media/loco-800.webp"' in head and 'og:image:alt" content="A loco"' in head
+    assert 'twitter:card" content="summary_large_image"' in head and 'og:site_name" content="Only Trains"' in head
+    assert 'content="Only Trains — Welt"' in head
+    assert 'hreflang="x-default" href="https://ot.example/"' in head
+    assert '<h1 class="tc-h1" data-edit="heading">Locomotives</h1>' in out and "<h2>menu</h2>" in out
+    assert seo_head.apply(out, base_url="https://ot.example/", file="de-locomotives.html", site_name="Only Trains", h1=True).count('rel="canonical"') == 1
+    home = seo_head.apply('<html lang="en"><head></head><body><main><section class="hero" style="background-image:url(media/h.webp)"><h1>Hi</h1></section></main></body></html>',
+                          base_url="https://ot.example/", file="index.html", site_name="Only Trains", is_home=True, h1=True)
+    assert 'href="https://ot.example/"' in home and '"@type": "WebSite"' in home and 'og:image" content="https://ot.example/media/h.webp"' in home
+    assert 'class="tc-h1"' not in home

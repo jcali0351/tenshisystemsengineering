@@ -28,6 +28,7 @@ from . import chrome as chrome_mod, config, db, forms as forms_mod, media as med
 from . import assets as assets_mod  # noqa: E402
 from . import actions as actions_mod  # noqa: E402 (after widgets: import order matters for blocks.BLOCKS)
 from . import languages as languages_mod  # noqa: E402
+from . import seo_head as seo_head_mod  # noqa: E402
 
 
 # ---------------------------------------------------------------------------------------------- cleaning HTML
@@ -37,7 +38,7 @@ class _Cleaner(HTMLParser):
     BASIC = {"p", "br", "b", "strong", "i", "em", "u", "a", "ul", "ol", "li", "h2", "h3", "h4", "blockquote", "hr", "small", "span"}
     ADVANCED = BASIC | {"div", "section", "article", "figure", "figcaption", "img", "table", "thead", "tbody", "tr", "td", "th",
                         "h1", "h5", "h6", "iframe", "button", "code", "pre", "sup", "sub", "dl", "dt", "dd", "picture", "source", "video"}
-    ATTRS = {"href", "title", "alt", "src", "srcset", "width", "height", "class", "id", "target", "rel", "colspan", "rowspan",
+    ATTRS = {"href", "title", "alt", "src", "srcset", "sizes", "decoding", "width", "height", "class", "id", "target", "rel", "colspan", "rowspan",
              "loading", "allowfullscreen", "controls", "type", "style", "aria-label", "role"}
     VOID = {"br", "hr", "img", "source"}
     DROP_INSIDE = {"script", "style", "template", "object", "embed"}
@@ -268,6 +269,10 @@ class SiteRenderer:
         if multi:
             base = config.site_url(self.site["subdomain"]) if self.mode == "hosted" else ""
             html = languages_mod.apply(html, page, self.all_pages(), self.site, self.link, base)
+        if self.mode == "hosted" and self.site.get("id"):  # canonical, link-preview tags, x-default, one <h1> (seo_head.py)
+            html = seo_head_mod.apply(html, base_url=config.site_url(self.site["subdomain"]), file=file,
+                                      site_name=self.site.get("name") or "", is_post=str(page.get("slug", "")).startswith(posts_mod.PREFIX),
+                                      is_home=page.get("slug") == "index", h1=self.template_wants_h1())
         if self.is_demo():                            # demo sites (demo_sites.py): the ribbon, and kept out of search engines
             from .widgets.demo_ribbon import HTML as ribbon
             html = html.replace("</head>", '<meta name="robots" content="noindex">\n</head>', 1)
@@ -277,6 +282,16 @@ class SiteRenderer:
         if self.mode != "preview" and self.has_posts():
             html = html.replace("</head>", f'<link rel="alternate" type="application/rss+xml" title="{escape(self.site.get("name") or "")}" href="feed.xml">\n</head>', 1)
         return widgets.inject_assets(html, used, self.mode)
+
+    def template_wants_h1(self) -> bool:
+        """Templates whose style.css styles .tc-h1 get one <h1> on every page (seo_head.promote_h1)."""
+        if not hasattr(self, "_wants_h1"):
+            css = templates.current_dir(self.template_id) / "style.css"
+            try:
+                self._wants_h1 = "tc-h1" in css.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                self._wants_h1 = False
+        return self._wants_h1
 
     def header_cart(self) -> str:
         """The header cart button, when the site sells (a Store block on any page) and the store says so."""
@@ -408,7 +423,9 @@ def build_to(site, out_dir, mode="hosted"):
             if (src / name).exists():
                 shutil.copy2(src / name, out / "media" / name)
     if mode == "hosted":
-        assets_mod.optimize_build(out)          # smaller copies of big pictures, sizes on <img>, version stamps (assets.py)
+        media_src = media_mod.site_folder(site["id"]) if site.get("id") else None
+        cache_dir = config.DATA_DIR / "opt-cache" / str(site["id"]) if site.get("id") else None
+        assets_mod.optimize_build(out, media_src, cache_dir)   # pictures named in HTML, smaller copies, AVIF, sizes, version stamps (assets.py)
     size = sum(f.stat().st_size for f in out.rglob("*") if f.is_file())
     return len(pages), size
 

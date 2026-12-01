@@ -26,7 +26,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from . import Widget, WidgetContext, block_uid, register
 
-OPERATORS = ["amtrak", "brightline", "via", "mbta", "lirr", "mnr", "septa", "finland", "norway"]
+OPERATORS = ["amtrak", "brightline", "via", "mbta", "lirr", "mnr", "septa", "marc", "rtd", "capmetro", "irishrail", "finland", "norway"]
 HEIGHTS = {"medium": "460px", "large": "640px", "screen": "calc(100vh - 140px)"}
 FEEDS = ["https://api-v3.amtraker.com", "https://api-v3.mbta.com", "https://api-endpoint.mta.info",
          "https://rata.digitraffic.fi", "https://api.entur.io"]   # + Finland (Fintraffic Digitraffic) and Norway (Entur), both open
@@ -78,8 +78,8 @@ class TrainMapConfig(BaseModel):
     def _link(cls, v):
         from . import clean_link
         return clean_link(v)
-    railroads: str = Field(",".join(OPERATORS), max_length=80, json_schema_extra={
-        "label": "Railroads to show at first (any of: amtrak, brightline, via, mbta, lirr, mnr, septa, finland, norway)"})
+    railroads: str = Field(",".join(OPERATORS), max_length=200, json_schema_extra={
+        "label": "Railroads to show at first (any of: amtrak, brightline, via, mbta, lirr, mnr, septa, marc, rtd, capmetro, irishrail, finland, norway)"})
     rail_lines: bool = Field(True, json_schema_extra={"label": "Show every railroad line (OpenRailwayMap) at first"})
     line_color: str = Field("", max_length=7, json_schema_extra={"label": "Colour for every rail line, route trail and track (e.g. #F47F00; empty = OpenRailwayMap's colours)"})
 
@@ -205,6 +205,137 @@ def act_septa(req):
     return 200, {"ok": bool(value), **(value or {"trains": [], "at": 0})}
 
 
+# More open feeds that browsers on other sites can't read directly (no CORS header), fetched by the site's server for its
+# visitors and shared for 30 seconds, like SEPTA. All free and without a key. Only these fixed addresses: never a proxy.
+#   marc       MARC Train (Maryland Transit Administration), GTFS-realtime vehicle positions: every train in the feed
+#   rtd        Denver RTD, GTFS-realtime vehicle positions, commuter rail lines only (A, B, G, N)
+#   capmetro   Austin CapMetro, GTFS-realtime vehicle positions (Texas open data portal), the Red Line (route 550) only
+#   irishrail  Iarnród Éireann (Irish Rail: InterCity, Commuter and DART), its realtime API (XML)
+GTFS_FEEDS = {
+    "marc": {"url": "https://mdotmta-gtfs-rt.s3.amazonaws.com/MARC+RT/marc-vp.pb", "routes": None},
+    "rtd": {"url": "https://open-data.rtd-denver.com/files/gtfs-rt/rtd/VehiclePosition.pb", "routes": {"A", "B", "G", "N"}},
+    "capmetro": {"url": "https://data.texas.gov/download/eiei-9rpf/application%2Foctet-stream", "routes": {"550"}},
+}
+IRISH_RAIL_URL = "https://api.irishrail.ie/realtime/realtime.asmx/getCurrentTrainsXML"
+
+
+def _pb(buf: bytes) -> dict:
+    """Minimal protocol-buffer reader (the same one train-map.js uses for the MTA): {field: [values]}."""
+    import struct
+    out, p, n = {}, 0, len(buf)
+
+    def varint():
+        nonlocal p
+        r = s = 0
+        while p < n:
+            b = buf[p]
+            p += 1
+            r |= (b & 127) << s
+            s += 7
+            if not b & 128:
+                break
+        return r
+    while p < n:
+        key = varint()
+        f, t = key >> 3, key & 7
+        if t == 0:
+            v = varint()
+        elif t == 2:
+            ln = varint()
+            v = buf[p:p + ln]
+            p += ln
+        elif t == 5:
+            v = struct.unpack_from("<f", buf, p)[0]
+            p += 4
+        elif t == 1:
+            v = struct.unpack_from("<d", buf, p)[0]
+            p += 8
+        else:
+            break
+        out.setdefault(f, []).append(v)
+    return out
+
+
+def gtfs_vehicles(data: bytes, routes=None) -> list[dict]:
+    """Vehicle positions from a GTFS-realtime FeedMessage: [{id, trip, route, label, lat, lon, bearing, speed, ts}]."""
+    def s(b):
+        return b.decode("utf-8", "replace")[:60] if isinstance(b, (bytes, bytearray)) else ""
+    out = []
+    for ent in _pb(data).get(2, []):
+        e = _pb(ent)
+        if 4 not in e:
+            continue
+        v = _pb(e[4][0])
+        if 2 not in v:
+            continue
+        pos = _pb(v[2][0])
+        lat, lon = (pos.get(1) or [None])[0], (pos.get(2) or [None])[0]
+        if not isinstance(lat, float) or not isinstance(lon, float) or not lat:
+            continue
+        trip = _pb(v[1][0]) if 1 in v else {}
+        desc = _pb(v[8][0]) if 8 in v else {}
+        route = s((trip.get(5) or [b""])[0])
+        if routes is not None and route not in routes:
+            continue
+        out.append({"id": s((e.get(1) or [b""])[0]), "trip": s((trip.get(1) or [b""])[0]), "route": route,
+                    "label": s((desc.get(2) or [b""])[0]) or s((desc.get(1) or [b""])[0]), "lat": round(lat, 5), "lon": round(lon, 5),
+                    "bearing": round(pos[3][0], 1) if pos.get(3) else None, "speed": round(pos[5][0], 1) if pos.get(5) else None,
+                    "ts": int((v.get(5) or [0])[0])})
+    return out
+
+
+def _http_bytes(url, timeout=10, limit=3_000_000):
+    import urllib.request
+    if not url.startswith("https://"):
+        raise ValueError("https only")
+    req = urllib.request.Request(url, headers={"User-Agent": "TenshiCMS/1.0"})
+    with urllib.request.urlopen(req, timeout=timeout) as res:  # noqa: S310 - fixed https addresses only
+        return res.read(limit)
+
+
+def act_gtfs(req):
+    from .. import modcache
+    name = str(req.query.get("feed") or "")
+    feed = GTFS_FEEDS.get(name)
+    if not feed:
+        return 404, {"ok": False, "error": "unknown feed"}
+
+    def fetch():
+        return {"trains": gtfs_vehicles(_http_bytes(feed["url"]), feed["routes"]), "at": __import__("time").time()}
+
+    value = modcache.get_json(req.site["id"], "gtfs-" + name, 30, fetch)
+    return 200, {"ok": bool(value), **(value or {"trains": [], "at": 0})}
+
+
+def irish_rail_trains(xml: bytes) -> list[dict]:
+    import xml.etree.ElementTree as ET
+    root = ET.fromstring(xml)
+    out = []
+    for el in root:
+        row = {c.tag.split("}")[-1]: (c.text or "").strip() for c in el}
+        try:
+            lat, lon = float(row.get("TrainLatitude")), float(row.get("TrainLongitude"))
+        except (TypeError, ValueError):
+            continue
+        if not lat or not lon:
+            continue
+        msg = row.get("PublicMessage", "").replace("\\n", "\n").split("\n")
+        out.append({"code": row.get("TrainCode", "")[:12], "lat": round(lat, 5), "lon": round(lon, 5), "status": row.get("TrainStatus", "")[:2],
+                    "direction": row.get("Direction", "")[:60], "route": (msg[1] if len(msg) > 1 else "")[:80],
+                    "message": (" · ".join(msg[2:]) if len(msg) > 2 else "")[:160]})
+    return out
+
+
+def act_irishrail(req):
+    from .. import modcache
+
+    def fetch():
+        return {"trains": irish_rail_trains(_http_bytes(IRISH_RAIL_URL)), "at": __import__("time").time()}
+
+    value = modcache.get_json(req.site["id"], "irishrail", 30, fetch)
+    return 200, {"ok": bool(value), **(value or {"trains": [], "at": 0})}
+
+
 def _float(v):
     try:
         return round(float(v), 1)
@@ -214,8 +345,8 @@ def _float(v):
 
 register(Widget(
     name="train_map", label="Live train map",
-    about="Amtrak, Brightline, VIA Rail, MBTA, LIRR and Metro-North trains moving on a map in real time, from the railroads' public feeds.",
-    config=TrainMapConfig, render=render, actions={"septa": act_septa},
+    about="Amtrak, Brightline, VIA Rail, commuter railroads (MBTA, LIRR, Metro-North, SEPTA, MARC, Denver RTD, CapMetro), Irish Rail, Finland and Norway, moving on a map in real time.",
+    config=TrainMapConfig, render=render, actions={"septa": act_septa, "gtfs": act_gtfs, "irishrail": act_irishrail},
     assets=["maplibre-gl.css", "train-map.css", "maplibre-gl.js", "train-map.js"],
     csp={"connect-src": FEEDS + MAP_HOSTS + ATLAS_HOSTS, "img-src": MAP_HOSTS, "worker-src": ["'self'", "blob:"], "child-src": ["blob:"]},
     hint="No key needed. Train positions come straight from the railroads' public feeds to the visitor's browser. "

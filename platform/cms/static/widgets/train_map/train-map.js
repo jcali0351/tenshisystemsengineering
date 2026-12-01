@@ -7,6 +7,8 @@
  *   SEPTA Regional Rail              via this site's relay (__w/train_map/septa, TrainView, shared for 30 s)
  *   MBTA Commuter Rail               via the MBTA V3 API (no key, 20 requests a minute per visitor), every 30 s
  *   Long Island Rail Road, Metro-North via the MTA's GTFS-realtime feeds (protocol buffers, decoded below), every 30 s
+ *   MARC, Denver RTD commuter rail, CapMetro Red Line  via this site's relay (__w/train_map/gtfs?feed=…, open GTFS-realtime, 30 s)
+ *   Irish Rail (InterCity, Commuter, DART)              via this site's relay (__w/train_map/irishrail, Irish Rail's open API, 30 s)
  * Freight railroads do not publish train positions, so they are not on the map.
  * Base map: OpenFreeMap (OpenStreetMap data). Rail lines overlay: OpenRailwayMap tiles (CC BY-SA).
  *
@@ -35,6 +37,10 @@
     via: { name: "VIA Rail (Canada)", color: "#8E3B46", feed: "amtraker" },
     mbta: { name: "MBTA Commuter Rail", color: "#80276C", feed: "mbta" },
     septa: { name: "SEPTA Regional Rail", color: "#45637A", feed: "septa" },
+    marc: { name: "MARC Train", color: "#D1452A", feed: "gtfs-marc" },
+    rtd: { name: "Denver RTD Commuter Rail", color: "#6C3F99", feed: "gtfs-rtd" },
+    capmetro: { name: "CapMetro Rail (Austin)", color: "#0F6E8C", feed: "gtfs-capmetro" },
+    irishrail: { name: "Irish Rail", color: "#6A9A1F", feed: "irishrail" },
     finland: { name: "Trains in Finland", color: "#00A651", feed: "finland" },
     norway: { name: "Trains in Norway", color: "#C8102E", feed: "norway" },
     lirr: { name: "Long Island Rail Road", color: "#00985F", feed: "mta" },
@@ -179,6 +185,44 @@
     });
   }
 
+  // MARC, Denver RTD commuter rail and CapMetro's Red Line: open GTFS-realtime feeds read by the site's relay (train_map.py act_gtfs)
+  var GTFS_NAMES = { rtd: { A: "A Line", B: "B Line", G: "G Line", N: "N Line" }, capmetro: { "550": "Red Line" } };
+  function loadGTFS(op) {
+    return getJSON("__w/train_map/gtfs?feed=" + op).then(function (d) {
+      var now = Date.now(), seen = {};
+      (d.trains || []).forEach(function (r) {
+        var key = op + "-" + (r.id || r.trip || r.label); seen[key] = 1;
+        var line = (GTFS_NAMES[op] || {})[r.route] || "";
+        var num = op === "marc" ? String(r.trip || "").replace(/^Train/i, "") : (r.label || r.trip);
+        var ts = r.ts ? r.ts * 1000 : now;
+        trains[key] = {
+          key: key, op: op, lat: r.lat, lon: r.lon, num: num, name: line || OPS[op].name,
+          title: OPS[op].name.replace(/ \(Austin\)$/, "") + (line ? " " + line : "") + (num ? " " + (op === "marc" ? "train " : "") + num : ""),
+          bearing: typeof r.bearing === "number" ? r.bearing : null, speed: typeof r.speed === "number" ? Math.round(r.speed * 2.23694) : null,
+          headingText: "", reported: ts, stale: now - ts > 15 * 60000, feed: "gtfs-" + op, extra: r.trip && r.trip !== num ? "Trip " + r.trip : "",
+        };
+      });
+      Object.keys(trains).forEach(function (k) { if (trains[k].feed === "gtfs-" + op && !seen[k]) delete trains[k]; });
+    });
+  }
+  // Irish Rail: every train that is running (status R), from Irish Rail's open realtime API through the site's relay
+  function loadIrish() {
+    return getJSON("__w/train_map/irishrail").then(function (d) {
+      var now = Date.now(), seen = {}, at = (d.at || 0) * 1000 || now;
+      (d.trains || []).forEach(function (r) {
+        if (r.status !== "R") return;
+        var key = "irishrail-" + r.code; seen[key] = 1;
+        var parts = String(r.route || "").split(/ to /);
+        trains[key] = {
+          key: key, op: "irishrail", lat: r.lat, lon: r.lon, num: r.code, name: r.route || "Irish Rail",
+          title: "Irish Rail " + r.code + (r.route ? " " + r.route : ""), from: parts[0] || "", to: parts[1] || "", speed: null, bearing: null,
+          headingText: r.direction || "", statusLine: r.message || "", reported: at, stale: false, feed: "irishrail", extra: "Data: Iarnród Éireann",
+        };
+      });
+      Object.keys(trains).forEach(function (k) { if (trains[k].feed === "irishrail" && !seen[k]) delete trains[k]; });
+    });
+  }
+
   // Finland: every running train, from Fintraffic's open Digitraffic GraphQL (CC BY 4.0), every 30 s.
   // Shunting moves and positions older than 10 minutes are left out.
   var FI_Q = "{ currentlyRunningTrains { trainNumber commuterLineid trainType { name trainCategory { name } } operator { shortCode } " +
@@ -286,6 +330,10 @@
     { id: "amtraker", every: 60000, fn: loadAmtraker, ops: ["amtrak", "brightline", "via"] },
     { id: "mbta", every: 30000, fn: loadMBTA, ops: ["mbta"] },
     { id: "septa", every: 30000, fn: loadSEPTA, ops: ["septa"] },
+    { id: "gtfs-marc", every: 30000, fn: function () { return loadGTFS("marc"); }, ops: ["marc"] },
+    { id: "gtfs-rtd", every: 30000, fn: function () { return loadGTFS("rtd"); }, ops: ["rtd"] },
+    { id: "gtfs-capmetro", every: 30000, fn: function () { return loadGTFS("capmetro"); }, ops: ["capmetro"] },
+    { id: "irishrail", every: 30000, fn: loadIrish, ops: ["irishrail"] },
     { id: "finland", every: 30000, fn: loadFinland, ops: ["finland"] },
     { id: "norway", every: 30000, fn: loadNorway, ops: ["norway"] },
     { id: "mta-lirr", every: 30000, fn: function () { return loadMTA("lirr", "lirr/gtfs-lirr"); }, ops: ["lirr"] },
