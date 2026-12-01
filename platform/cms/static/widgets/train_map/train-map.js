@@ -44,6 +44,16 @@
   var hist = {};              // key -> [[lon, lat, time], …] recent positions, for the trails
   var stations = {};          // Amtrak station code -> {name, city, state, lat, lon, tz}
   var feedState = {};         // feed -> {ok, at, error}
+  // the site's own station pages: the places file's "codes" ({"CHI": "stations-chicago-union-station.html"}) makes station
+  // names in the station popup, the next stop and the stop list link to them
+  var stationPages = {}, placesP = null;
+  function placesFile() {
+    var pu = root.getAttribute("data-places");
+    if (!pu) return Promise.resolve({});
+    return placesP || (placesP = fetch(pu).then(function (r) { return r.json(); }));
+  }
+  placesFile().then(function (d) { stationPages = (d && d.codes) || {}; }).catch(function () { /* no station pages */ });
+  function stLink(code, html) { var u = code && stationPages[code]; return u ? '<a class="lv-stlink" href="' + esc(u) + '">' + html + "</a>" : html; }
   var selected = null;
   var params = MINI ? new URLSearchParams() : new URLSearchParams(location.search);
   var shown = {};
@@ -505,7 +515,7 @@
         var est = s.arr || s.dep, sch = s.schArr || s.schDep, d = est && sch ? minsBetween(est, sch) : null;
         var cls = s.status === "Departed" ? "done" : (s.status === "Enroute" || s.status === "Station") && !curDone ? "cur" : "";
         if (cls === "cur") curDone = true;
-        return '<li class="' + cls + '"><span class="lv-sn">' + esc(s.name) + (s.code ? " <small>" + esc(s.code) + "</small>" : "") + "</span>"
+        return '<li class="' + cls + '"><span class="lv-sn">' + stLink(s.code, esc(s.name)) + (s.code ? " <small>" + esc(s.code) + "</small>" : "") + "</span>"
           + '<span class="lv-st">' + (s.status === "Departed" ? "Left " : s.status === "Station" ? "At station · " : "Due ") + esc(time(est || sch, s.tz))
           + (d != null && Math.abs(d) > 1 ? ' <em class="' + delayClass(d) + '">' + (d > 0 ? "+" : "") + d + " min</em>" : "") + "</span></li>";
       }).join("") + "</ol>";
@@ -517,7 +527,7 @@
       + (t.stale ? '<p class="lv-warn">This train has not reported a new position for a while. It may be stopped, out of signal, or finished.</p>' : "")
       + '<dl class="lv-kv">'
       + (t.delay != null ? '<dt>Running</dt><dd class="' + delayClass(t.delay) + '">' + esc(delayText(t.delay)) + "</dd>" : "")
-      + (t.next ? "<dt>Next stop</dt><dd>" + esc(t.next.name) + (t.next.eta ? ", " + esc(time(t.next.eta, t.next.tz)) : "") + "</dd>" : "")
+      + (t.next ? "<dt>Next stop</dt><dd>" + stLink(t.next.code, esc(t.next.name)) + (t.next.eta ? ", " + esc(time(t.next.eta, t.next.tz)) : "") + "</dd>" : "")
       + (t.statusLine ? "<dt>Now</dt><dd>" + esc(t.statusLine) + "</dd>" : "")
       + (t.last ? "<dt>Last stop</dt><dd>" + esc(t.last.name) + (t.last.at ? ", " + esc(time(t.last.at, t.last.tz)) : "") + "</dd>" : "")
       + (t.speed != null ? "<dt>Speed</dt><dd>" + t.speed + " mph" + (t.headingText ? ", heading " + esc(t.headingText) : "") + "</dd>" : "")
@@ -542,6 +552,7 @@
     due.sort(function (a, b) { return new Date(a.at) - new Date(b.at); });
     var html = '<div class="lv-pop"><b>' + esc(s.name) + "</b> <small>" + esc(code) + "</small><br><span class=\"small\">" + esc([s.city, s.state].filter(Boolean).join(", ")) + "</span>"
       + (due.length ? '<ul>' + due.slice(0, 6).map(function (x) { return '<li><a href="#" data-key="' + esc(x.t.key) + '">' + esc(x.t.title) + "</a> · " + esc(time(x.at, x.tz)) + (x.d != null && x.d > 1 ? ' <em class="' + delayClass(x.d) + '">+' + x.d + "</em>" : "") + "</li>"; }).join("") + "</ul>" : '<p class="small">No trains due right now.</p>')
+      + (stationPages[code] ? '<p class="small"><a href="' + esc(stationPages[code]) + '">About this station →</a></p>' : "")
       + "</div>";
     var pop = new maplibregl.Popup({ closeButton: true, maxWidth: "280px" }).setLngLat([s.lon, s.lat]).setHTML(html).addTo(map);
     pop.getElement().addEventListener("click", function (e) {
@@ -668,7 +679,7 @@
         (p.YARDNAME ? "<br><span class=\"small\">Yard: " + esc(p.YARDNAME) + "</span>" : "") + "<br><span class=\"small\">Source: BTS North American Rail Network</span>");
     });
     var pu = root.getAttribute("data-places");
-    if (pu) fetch(pu).then(function (r) { return r.json(); }).then(function (d) {
+    if (pu) placesFile().then(function (d) {
       placesData = d; marks = d.marks || {};
       var COL = { Station: "#1C2B3A", Museum: "#8E3B46", "Railway museum": "#8E3B46", "Heritage railway": "#2E7D32", "Spotting location": "#F47F00" };
       map.getSource("places").setData({ type: "FeatureCollection", features: (d.places || []).map(function (p) {
