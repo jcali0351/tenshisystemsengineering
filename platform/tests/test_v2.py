@@ -102,7 +102,7 @@ def test_deploy_writes_posts_feed_and_sitemap(cms):
     assert len(live) == 2
     for p in live:
         page = (folder / f"post-{p['slug']}.html").read_text()
-        assert f"<h1>{p['title']}</h1>" in page and "BlogPosting" in page and 'href="widgets/post/post.css"' in page
+        assert f"<h1>{p['title']}</h1>" in page and "BlogPosting" in page and 'href="widgets/post/post.css?v=' in page
     assert not (folder / "post-coming-next-week.html").exists()
     feed = ET.fromstring((folder / "feed.xml").read_text())
     items = feed.findall("./channel/item")
@@ -242,7 +242,7 @@ def test_self_hosted_fonts_no_google(cms, tmp_path):
     assert c.get("/static/fonts/../app.py").status_code == 404
     render.build_to(sites.get(sid), tmp_path)
     assert sorted(p.name for p in (tmp_path / "fonts").iterdir()) == ["fraunces.woff2", "inter.woff2"]
-    assert 'url("fonts/fraunces.woff2")' in (tmp_path / "index.html").read_text()
+    assert 'url("fonts/fraunces.woff2' in (tmp_path / "index.html").read_text()
     for key, f in templates.FONTS.items():                        # every self-hosted font file exists and is small
         if len(f) > 2:
             path = templates.FONTS_DIR / f[2]

@@ -25,6 +25,7 @@ from markupsafe import Markup, escape
 from tenshi import profile as prof
 
 from . import chrome as chrome_mod, config, db, forms as forms_mod, media as media_mod, posts as posts_mod, templates, theme as theme_mod, widgets
+from . import assets as assets_mod  # noqa: E402
 from . import actions as actions_mod  # noqa: E402 (after widgets: import order matters for blocks.BLOCKS)
 from . import languages as languages_mod  # noqa: E402
 
@@ -406,6 +407,8 @@ def build_to(site, out_dir, mode="hosted"):
         for name in renderer.used_files:
             if (src / name).exists():
                 shutil.copy2(src / name, out / "media" / name)
+    if mode == "hosted":
+        assets_mod.optimize_build(out)          # smaller copies of big pictures, sizes on <img>, version stamps (assets.py)
     size = sum(f.stat().st_size for f in out.rglob("*") if f.is_file())
     return len(pages), size
 

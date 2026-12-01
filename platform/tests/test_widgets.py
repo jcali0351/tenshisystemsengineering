@@ -189,7 +189,7 @@ def test_deploy_assets_and_csp_only_with_widget(setup_cms):
     sub = sites.get(sid)["subdomain"]
     home = c.get(f"/s/{sub}/")
     assert home.status_code == 200
-    assert 'src="widgets/store/store.js"' in home.text and "Demo store" not in home.text and "tws-badge" not in home.text
+    assert 'src="widgets/store/store.js?v=' in home.text and "Demo store" not in home.text and "tws-badge" not in home.text
     csp = home.headers["content-security-policy"]
     connect = next(d for d in csp.split("; ") if d.startswith("connect-src"))
     assert "https://*.myshopify.com" in connect

@@ -212,7 +212,7 @@ async def serve_site(request: Request, subdomain: str, path: str):
         redirects.note_missing(site["id"], path, request.headers.get("referer", ""))
         not_found = folder / "404.html"
         return FileResponse(not_found, status_code=404) if not_found.exists() else HTMLResponse("<h1>Page not found</h1>", status_code=404)
-    headers = {"Cache-Control": "public, max-age=60"}
+    headers = {"Cache-Control": static_cache_control(file, rel, request.query_params.get("v"))}
     if file.suffix == ".html":
         # Each page's own policy: the base policy plus what the widgets on that page need (e.g. the Store widget adds
         # Shopify's hosts), read from the deployment's manifest (widgets.write_manifest). Pages without widgets get the base.
@@ -222,6 +222,22 @@ async def serve_site(request: Request, subdomain: str, path: str):
     if file.name == "feed.xml":
         return FileResponse(file, headers=headers, media_type="application/rss+xml; charset=utf-8")
     return FileResponse(file, headers=headers)
+
+
+# Which Cache-Control a published file gets. HTML and data files stay fresh (60 s) so edits show quickly. A stylesheet, script,
+# font or picture asked for with a version stamp (?v=<hash of the file>, added at build time by assets.py) can never change under
+# that address, so it is kept for a year. Pictures and fonts asked for without a stamp (a script builds their address) are kept
+# for a day, and may be shown while they refresh for a week.
+IMMUTABLE_TYPES = {".css", ".js", ".mjs", ".woff", ".woff2", ".ttf", ".otf", ".png", ".jpg", ".jpeg", ".webp", ".avif", ".gif", ".svg", ".ico"}
+
+
+def static_cache_control(file, rel, version):
+    suffix = file.suffix.lower()
+    if suffix in IMMUTABLE_TYPES and version and re.fullmatch(r"[0-9a-f]{6,40}", version):
+        return "public, max-age=31536000, immutable"
+    if suffix in IMMUTABLE_TYPES - {".css", ".js", ".mjs"} and rel.split("/")[0] in ("media", "fonts"):
+        return "public, max-age=86400, stale-while-revalidate=604800"
+    return "public, max-age=60"
 
 
 # ---------------------------------------------------------------------------------------------- sign-in helpers
