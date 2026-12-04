@@ -54,7 +54,7 @@ def font_files(font_keys) -> list[tuple[str, str, str]]:
 
 
 STYLE_FONTS = {"clean": ("system", "system"), "bold": ("condensed", "system"), "elegant": ("elegant", "humanist")}
-EDITABLE = (".j2", ".css", ".js", ".json", ".html", ".svg", ".txt")
+EDITABLE = (".j2", ".css", ".js", ".json", ".html", ".svg", ".txt", ".csv")   # .csv: data downloads a site offers (Only Bridges)
 
 
 class TemplateError(ValueError):
