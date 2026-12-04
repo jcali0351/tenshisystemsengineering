@@ -153,8 +153,9 @@ def deploy(site_id, note="", user=None):
     return db.one("SELECT * FROM builds WHERE id = ?", build_id)
 
 
-def _keep_recent_builds(site_id, keep=10):
-    """Keep the 10 newest builds of each site (older ones are removed from disk to save space)."""
+def _keep_recent_builds(site_id, keep=3):
+    """Keep the 3 newest builds of each site: the live one and two to roll back to. Older ones are removed from disk,
+    since each is a full copy of the site (over a gigabyte for the big data sites) and ten of them filled the server."""
     current = get(site_id)["current_build_id"]
     for old in db.all("SELECT id FROM builds WHERE site_id = ? AND status = 'ready' ORDER BY id DESC LIMIT -1 OFFSET ?", site_id, keep):
         if old["id"] != current:
