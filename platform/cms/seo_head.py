@@ -14,7 +14,8 @@ the template didn't write them itself:
     JSON-LD                           the home page says it is a WebSite (name, address, language); every other page is a
                                       WebPage (an Article for blog posts) with its name, description, picture and address,
                                       part of the WebSite, with a BreadcrumbList (Home > the page)
-    og:image fallback                 a page with no picture of its own shows the site's logo in link previews
+    og:image fallback                 a page with no picture of its own shows the template's default picture (a
+                                      <meta name="tc-default-image" content="…"> in its layout), else the site's logo
     alt text                          a content picture in <main> with no alt text gets its figure caption, else the page's
                                       name (tracking pixels and icons are left alone)
 
@@ -143,7 +144,8 @@ def apply(html: str, *, base_url: str, file: str, site_name: str = "", is_post: 
     img = ""
     if not _has(head, r"""property=["']og:image["']"""):
         src, alt = first_image(html)
-        img = _abs(src, base_url) or _abs(logo_image(html), base_url)
+        dflt = re.search(r"""<meta\s+name=["']tc-default-image["']\s+content=["']([^"']+)""", head, re.I)   # a template's own fallback picture
+        img = _abs(src, base_url) or (_abs(dflt.group(1), base_url) if dflt else "") or _abs(logo_image(html), base_url)
         if img:
             add.append(f'<meta property="og:image" content="{escape(img)}">')
             if alt:

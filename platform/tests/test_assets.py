@@ -149,5 +149,8 @@ def test_seo_head_structured_data_logo_and_alts():
     bare = seo_head.apply('<html><head><title>About | Only Farms</title></head><body><header><a class="brand"><img src="media/logo.png"></a></header><main><h1>About</h1></main></body></html>',
                           base_url="https://of.example/", file="about.html", site_name="Only Farms")
     assert 'og:image" content="https://of.example/media/logo.png"' in bare
+    card = seo_head.apply('<html><head><title>T</title><meta name="tc-default-image" content="media/card.webp"></head><body><header><a class="brand"><span>Site</span></a></header><main><h1>T</h1></main></body></html>',
+                          base_url="https://of.example/", file="t.html", site_name="Site")
+    assert 'og:image" content="https://of.example/media/card.webp"' in card
     post = seo_head.apply('<html><head><title>News</title></head><body><main><h1>News</h1></main></body></html>', base_url="https://of.example/", file="journal-news.html", site_name="Only Farms", is_post=True)
     assert '"@type": "Article"' in post and '"headline": "News"' in post
