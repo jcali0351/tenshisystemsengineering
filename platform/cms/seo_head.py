@@ -11,7 +11,12 @@ the template didn't write them itself:
     one <h1>                          for templates that ask for it (their style.css styles .tc-h1): a page with no <h1>
                                       gets its first <h2> in <main> as the <h1>, with class tc-h1 so the template can
                                       keep it looking like the section heading it was
-    JSON-LD                           the home page says it is a WebSite (name, address, language)
+    JSON-LD                           the home page says it is a WebSite (name, address, language); every other page is a
+                                      WebPage (an Article for blog posts) with its name, description, picture and address,
+                                      part of the WebSite, with a BreadcrumbList (Home > the page)
+    og:image fallback                 a page with no picture of its own shows the site's logo in link previews
+    alt text                          a content picture in <main> with no alt text gets its figure caption, else the page's
+                                      name (tracking pixels and icons are left alone)
 
 Templates that already write a tag keep theirs. Only the published copy changes; the CMS preview is left alone.
 """
@@ -62,6 +67,41 @@ def first_image(html):
     return "", ""
 
 
+def _text(s):
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", s or "")).strip()
+
+
+def logo_image(html):
+    """the site's logo in the header (the brand link's picture), for pages with no picture of their own"""
+    main_at = html.find("<main")
+    top = html[:main_at] if main_at >= 0 else html
+    m = re.search(r"""class=["'][^"']*\bbrand\b[^>]*>\s*<img\b[^>]*\bsrc\s*=\s*["']([^"']+)""", top, re.I) or re.search(r"""<header\b[\s\S]*?<img\b[^>]*\bsrc\s*=\s*["']([^"']+)""", top, re.I)
+    return m.group(1) if m else ""
+
+
+def fill_alts(html, name):
+    """content pictures in <main> with no alt text: the caption of their <figure>, else the page's name"""
+    main_at = html.find("<main")
+    if main_at < 0 or not name:
+        return html
+    body = html[main_at:]
+
+    def fix(m):
+        tag = m.group(0)
+        if re.search(r"""\balt\s*=\s*["'][^"']+["']""", tag, re.I) or "__visit" in tag:
+            return tag
+        w = re.search(r"""\bwidth\s*=\s*["']?(\d+)""", tag)
+        if w and int(w.group(1)) < 48:
+            return tag
+        rest = body[m.end():m.end() + 3000]
+        end = rest.find("</figure>")
+        cap = re.search(r"<figcaption\b[^>]*>([\s\S]*?)</figcaption>", rest[:end]) if end >= 0 else None
+        alt = (_text(cap.group(1)) if cap else "") or name
+        tag = re.sub(r"""\s\balt\s*=\s*(["'])\1""", "", tag, flags=re.I)
+        return tag[:-1].rstrip("/").rstrip() + f' alt="{escape(alt[:150])}"' + (" />" if tag.endswith("/>") else ">")
+    return html[:main_at] + re.sub(r"<img\b[^>]*>", fix, body, flags=re.I)
+
+
 def promote_h1(html):
     """The first <h2> in <main> becomes the page's <h1> when the page has none."""
     main_at = html.find("<main")
@@ -103,7 +143,7 @@ def apply(html: str, *, base_url: str, file: str, site_name: str = "", is_post: 
     img = ""
     if not _has(head, r"""property=["']og:image["']"""):
         src, alt = first_image(html)
-        img = _abs(src, base_url)
+        img = _abs(src, base_url) or _abs(logo_image(html), base_url)
         if img:
             add.append(f'<meta property="og:image" content="{escape(img)}">')
             if alt:
@@ -123,8 +163,31 @@ def apply(html: str, *, base_url: str, file: str, site_name: str = "", is_post: 
     alts = re.findall(r"""<link rel="alternate" hreflang="([a-z-]+)" href="([^"]+)">""", head + html[at:at + 4000])
     if alts and not any(a[0] == "x-default" for a in alts):
         add.append(f'<link rel="alternate" hreflang="x-default" href="{alts[0][1]}">')
-    if is_home and "application/ld+json" not in html:
-        data = {"@context": "https://schema.org", "@type": "WebSite", "name": site_name or "", "url": base_url, "inLanguage": lang}
+    h1m = re.search(r"<h1\b[^>]*>([\s\S]*?)</h1>", html[at:], re.I)
+    tm = re.search(r"<title[^>]*>([\s\S]*?)</title>", head, re.I)
+    title = _text(tm.group(1)) if tm else ""
+    if site_name:
+        title = re.sub(r"\s*[|·—-]\s*" + re.escape(site_name) + r"\s*$", "", title)
+    name = _text(h1m.group(1)) if h1m else title
+    if "application/ld+json" not in html:
+        if is_home:
+            data = {"@context": "https://schema.org", "@type": "WebSite", "name": site_name or "", "url": base_url, "inLanguage": lang}
+        else:
+            dm = re.search(r"""<meta\s+name=["']description["']\s+content=["']([^"']*)""", head, re.I)
+            og = re.search(r"""property=["']og:image["']\s+content=["']([^"']+)""", head + "\n".join(add), re.I)
+            page = {"@type": "Article" if is_post else "WebPage", "@id": url + "#page", "url": url, "name": name, "inLanguage": lang,
+                    "isPartOf": {"@type": "WebSite", "name": site_name or "", "url": base_url}}
+            if is_post:
+                page["headline"] = name[:110]
+            if dm and dm.group(1).strip():
+                page["description"] = dm.group(1).strip()
+            if og:
+                page["image"] = og.group(1)
+            crumbs = {"@type": "BreadcrumbList", "itemListElement": [
+                {"@type": "ListItem", "position": 1, "name": site_name or "Home", "item": base_url},
+                {"@type": "ListItem", "position": 2, "name": name or file, "item": url}]}
+            data = {"@context": "https://schema.org", "@graph": [page, crumbs]}
         add.append('<script type="application/ld+json">' + json.dumps(data, ensure_ascii=False).replace("</", "<\\/") + "</script>")
     html = head + "\n".join(add) + ("\n" if add else "") + html[at:]
+    html = fill_alts(html, name)
     return promote_h1(html) if h1 else html

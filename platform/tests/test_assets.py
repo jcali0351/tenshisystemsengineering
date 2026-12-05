@@ -132,3 +132,22 @@ def test_seo_head_tags_and_h1():
                           base_url="https://ot.example/", file="index.html", site_name="Only Trains", is_home=True, h1=True)
     assert 'href="https://ot.example/"' in home and '"@type": "WebSite"' in home and 'og:image" content="https://ot.example/media/h.webp"' in home
     assert 'class="tc-h1"' not in home
+
+
+def test_seo_head_structured_data_logo_and_alts():
+    from cms import seo_head
+    page = ('<html lang="en"><head><title>Farmall H | Only Farms</title><meta name="description" content="A row-crop tractor."></head><body>'
+            '<header class="top"><a class="brand" href="index.html"><img src="media/logo.png" alt="Only Farms"></a></header>'
+            '<main><h1>Farmall H</h1><figure><img src="media/h.webp" width="800"><figcaption>A <b>Farmall H</b> at a show</figcaption></figure>'
+            '<img src="media/b.webp" alt=""><img src="__visit?p=x" width="1"></main></body></html>')
+    out = seo_head.apply(page, base_url="https://of.example/", file="machines-farmall-h.html", site_name="Only Farms")
+    head = out[:out.index("</head>")]
+    assert '"@type": "WebPage"' in head and '"BreadcrumbList"' in head and '"name": "Farmall H"' in head
+    assert '"description": "A row-crop tractor."' in head and '"image": "https://of.example/media/h.webp"' in head
+    assert '<img src="media/h.webp" width="800" alt="A Farmall H at a show">' in out
+    assert '<img src="media/b.webp" alt="Farmall H">' in out and '<img src="__visit?p=x" width="1">' in out
+    bare = seo_head.apply('<html><head><title>About | Only Farms</title></head><body><header><a class="brand"><img src="media/logo.png"></a></header><main><h1>About</h1></main></body></html>',
+                          base_url="https://of.example/", file="about.html", site_name="Only Farms")
+    assert 'og:image" content="https://of.example/media/logo.png"' in bare
+    post = seo_head.apply('<html><head><title>News</title></head><body><main><h1>News</h1></main></body></html>', base_url="https://of.example/", file="journal-news.html", site_name="Only Farms", is_post=True)
+    assert '"@type": "Article"' in post and '"headline": "News"' in post
