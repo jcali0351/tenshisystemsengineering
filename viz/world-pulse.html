@@ -184,20 +184,53 @@
     #board .sr { grid-template-columns:50px 1fr 84px 52px; }
   }
   @media (prefers-reduced-motion:reduce) { #tape, #sel::after { animation:none; } }
+  .ts-lbar { display:flex; gap:6px; margin:8px 0 6px; }
+  .ts-lbar button {
+    flex:1; font:700 10.5px/1.2 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    letter-spacing:.06em; text-transform:uppercase; padding:5px 8px; border-radius:5px;
+    border:1px solid var(--line); background:rgba(167,139,250,.14); color:var(--ink); cursor:pointer;
+    transition:transform .15s ease, background .2s ease, border-color .2s ease, color .2s ease, box-shadow .2s ease;
+  }
+  .ts-lbar button:hover {
+    transform:translateY(-1px);
+    background:linear-gradient(120deg, rgba(94,234,212,.26), rgba(167,139,250,.32));
+    border-color:var(--cyan); color:#fff; box-shadow:0 0 12px rgba(94,234,212,.24);
+  }
+  /* Live Orbital Lat/Lon/Alt Telemetry Readout + Subtle Center Reticle */
+  #ts-coords {
+    display:grid; grid-template-columns:1fr 1fr auto; gap:6px; margin-top:6px; padding:6px 8px;
+    border-radius:6px; background:rgba(0,245,255,.06); border:1px solid rgba(0,245,255,.26);
+    font:700 10.5px/1.25 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-variant-numeric:tabular-nums;
+  }
+  #ts-coords div { display:flex; flex-direction:column; gap:1px; }
+  #ts-coords span { font-size:8.5px; letter-spacing:.1em; text-transform:uppercase; color:var(--mute); }
+  #ts-coords b { color:#00f5ff; text-shadow:0 0 8px rgba(0,245,255,.45); font-weight:700; }
+  #ts-reticle {
+    position:fixed; left:50%; top:50%; width:26px; height:26px; transform:translate(-50%,-50%);
+    pointer-events:none; z-index:4; opacity:.45;
+  }
+  #ts-reticle::before, #ts-reticle::after {
+    content:""; position:absolute; background:rgba(0,245,255,.85); box-shadow:0 0 6px rgba(0,245,255,.65);
+  }
+  #ts-reticle::before { left:12px; top:0; width:1.5px; height:26px; }
+  #ts-reticle::after { top:12px; left:0; height:1.5px; width:26px; }
 </style>
 </head>
 <body>
 <canvas id="gl" aria-label="Rotating 3D globe showing live aircraft, ships, trains, weather, wind, temperature, earthquakes, internet cables, data centres, power stations and markets"></canvas>
 <div id="labels"></div>
+<div id="ts-reticle" aria-hidden="true"></div>
 
 <header id="brand" class="glass">
   <a class="home" href="../visualization.html" target="_top">&larr; Tenshi Systems Engineering</a>
   <h1>World Pulse</h1>
   <p>The networks that run the planet, drawn live in fine particles.</p>
   <div id="clock" class="mono"><span class="dot live"></span><span id="utc">--:--:-- UTC</span></div>
+  <div id="ts-coords" class="mono" aria-label="Live center coordinates"><div><span>LAT</span><b id="tsLat">00.0000&deg; N</b></div><div><span>LON</span><b id="tsLon">000.0000&deg; W</b></div><div><span>ALT</span><b id="tsAlt">-- km</b></div></div>
   <div id="stat" aria-live="off"><b id="statN" class="mono"></b><span id="statL"></span></div>
   <div id="acts">
     <button id="tourBtn" type="button">&#9654; Tour</button>
+    <button id="spinBtn" type="button" aria-pressed="false">&#10074;&#10074; Pause spin</button>
     <button id="meBtn" type="button">&#9678; Above me</button>
     <button id="rpBtn" type="button">&#8634; Replay 24 h</button>
     <button id="shBtn" type="button">&#8599; Share</button>
@@ -212,10 +245,11 @@
     <summary>What the colours mean</summary>
     <div id="keyBody"></div>
   </details>
+  <div class="ts-lbar"><button id="allLayersBtn" type="button">+ All layers</button><button id="clearLayersBtn" type="button">&times; Clear all</button></div>
   <div id="layers"></div>
   <details id="src">
     <summary>Data sources</summary>
-    <p>Land colours: NASA Blue Marble (public domain), a cloud-free composite, static. Aircraft: <a href="https://adsb.lol" target="_blank" rel="noopener">adsb.lol</a> (ODbL), live. Ships and trains: <a href="https://www.digitraffic.fi/en/" target="_blank" rel="noopener">Fintraffic / digitraffic.fi</a> (CC BY 4.0), live for Finland and the Baltic. Data centres and cables: &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors (ODbL). Military bases: also OpenStreetMap, the sites volunteers have mapped as bases, airfields, naval bases, barracks, ranges and training areas; not a complete list. Airports: OurAirports (public domain). Routes: OpenFlights (ODbL), a 2014 snapshot. Land, ports and railways: Natural Earth (public domain). Precipitation: NASA GPM IMERG through <a href="https://earthdata.nasa.gov/gibs" target="_blank" rel="noopener">NASA GIBS</a>, a satellite estimate a few hours behind real time. Clouds: VIIRS / MODIS corrected reflectance through NASA GIBS, yesterday's passes; bright, colourless pixels are taken as cloud. Waves and surf reports: NOAA GFS-Wave model (the open-ocean swell beside each break, not the breaking wave) and NOAA NDBC wave buoys, observed. Ocean currents: NOAA CoastWatch geostrophic currents, worked out from satellite sea-level measurements. Tides: NOAA CO-OPS predictions for US stations; the level between high and low water is worked out in your browser. Wind, jet stream and temperature: NOAA GFS weather model (public domain), a calculated picture at about 100 km resolution, refreshed every few hours. Earthquakes: USGS, live. Wildfires, storms and volcanoes: NASA EONET. Aurora: NOAA Space Weather Prediction Center. Satellites: orbital elements from <a href="https://celestrak.org" target="_blank" rel="noopener">CelesTrak</a>, moved with a simplified orbit model. Space station: wheretheiss.at. Stars, the Milky Way's outline and constellation figures: ESA's Hipparcos catalogue (all 118,000 stars) as packaged by d3-celestial (&copy; 2015 Olaf Frohn, BSD licence). The Moon: position and phase worked out in your browser from standard formulas; its face from the Lunar Reconnaissance Orbiter's wide-angle camera mosaic, through the US Geological Survey's planetary map server (public domain). It is drawn about 15 times too big and too close. Mars: the Viking orbiter mosaic with shaded relief from Mars Global Surveyor's laser altimeter, through the US Geological Survey's planetary map server (public domain); its clock, seasons and day and night worked out with the Mars24 method (Allison and McEwen, 2000); the place of each moon along its orbit is only illustrative. Power stations: WRI Global Power Plant Database (CC BY 4.0). Population: <a href="https://www.geonames.org" target="_blank" rel="noopener">GeoNames</a> (CC BY 4.0). Markets: Yahoo Finance, delayed; open or closed is worked out from each exchange's regular hours, without public holidays. Satellites above you and space station passes: worked out in your browser from the same orbits, as estimates. Births and deaths: modelled from World Bank Open Data rates (CC BY 4.0); each spark is a statistically expected event, not a record of a person. Road counts: Fintraffic (Finland). Day and night: worked out from the time.</p>
+    <p>Land colours: NASA Blue Marble (public domain), a cloud-free composite, static. Aircraft: <a href="https://adsb.lol" target="_blank" rel="noopener">adsb.lol</a> (ODbL), live. Ships: <a href="https://openwaters.io/ais/" target="_blank" rel="noopener">Open Waters AIS</a>, live across global shipping lanes. Trains: <a href="https://www.digitraffic.fi/en/" target="_blank" rel="noopener">Fintraffic / digitraffic.fi</a> (CC BY 4.0), live for Finland. Data centres and cables: &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors (ODbL). Military bases: also OpenStreetMap, the sites volunteers have mapped as bases, airfields, naval bases, barracks, ranges and training areas; not a complete list. Airports: OurAirports (public domain). Routes: OpenFlights (ODbL), a 2014 snapshot. Land, ports and railways: Natural Earth (public domain). Precipitation: NASA GPM IMERG through <a href="https://earthdata.nasa.gov/gibs" target="_blank" rel="noopener">NASA GIBS</a>, a satellite estimate a few hours behind real time. Clouds: VIIRS / MODIS corrected reflectance through NASA GIBS, yesterday's passes; bright, colourless pixels are taken as cloud. Waves and surf reports: NOAA GFS-Wave model (the open-ocean swell beside each break, not the breaking wave) and NOAA NDBC wave buoys, observed. Ocean currents: NOAA CoastWatch geostrophic currents, worked out from satellite sea-level measurements. Tides: NOAA CO-OPS predictions for US stations; the level between high and low water is worked out in your browser. Wind, jet stream and temperature: NOAA GFS weather model (public domain), a calculated picture at about 100 km resolution, refreshed every few hours. Earthquakes: USGS, live. Wildfires, storms and volcanoes: NASA EONET. Aurora: NOAA Space Weather Prediction Center. Satellites: orbital elements from <a href="https://celestrak.org" target="_blank" rel="noopener">CelesTrak</a>, moved with a simplified orbit model. Space station: wheretheiss.at. Stars, the Milky Way's outline and constellation figures: ESA's Hipparcos catalogue (all 118,000 stars) as packaged by d3-celestial (&copy; 2015 Olaf Frohn, BSD licence). The Moon: position and phase worked out in your browser from standard formulas; its face from the Lunar Reconnaissance Orbiter's wide-angle camera mosaic, through the US Geological Survey's planetary map server (public domain). It is drawn about 15 times too big and too close. Mars: the Viking orbiter mosaic with shaded relief from Mars Global Surveyor's laser altimeter, through the US Geological Survey's planetary map server (public domain); its clock, seasons and day and night worked out with the Mars24 method (Allison and McEwen, 2000); the place of each moon along its orbit is only illustrative. Power stations: WRI Global Power Plant Database (CC BY 4.0). Population: <a href="https://www.geonames.org" target="_blank" rel="noopener">GeoNames</a> (CC BY 4.0). Markets: Yahoo Finance, delayed; open or closed is worked out from each exchange's regular hours, without public holidays. Satellites above you and space station passes: worked out in your browser from the same orbits, as estimates. Births and deaths: modelled from World Bank Open Data rates (CC BY 4.0); each spark is a statistically expected event, not a record of a person. Road traffic: global local-time rush-hour flow model along Natural Earth highways + live highway counters from Fintraffic (Finland). Day and night: worked out from the time.</p>
     <p>Not for navigation or trading.</p>
   </details>
 </details>
@@ -249,6 +283,6 @@
 <section id="board" class="glass" hidden aria-label="Markets today"></section>
 <div id="ticker"><button id="boardBtn" class="tag" type="button" hidden><span class="dot delay"></span>Markets &#9652;</button><button id="surfBtn" class="tag" type="button" hidden>Surf report &#9652;</button><div id="tape" class="mono"></div></div>
 <div id="msg"></div>
-<script src="world-pulse.js?v=20261128c"></script>
+<script src="world-pulse.js?v=20261208coord1"></script>
 </body>
 </html>

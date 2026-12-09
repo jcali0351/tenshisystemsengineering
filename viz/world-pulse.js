@@ -246,16 +246,26 @@
     canvas.width = Math.round(W * RS); canvas.height = Math.round(H * RS); makeTargets();
   }
   addEventListener("resize", resize); resize();
+  let spinPaused = false;
+  window._tsFlyTo = (lon, lat) => { cam.tLon = lon; cam.tLat = Math.max(-75, Math.min(75, lat)); cam.idle = 0; };
   function updateCamera(dt) {
     if (!drag.on) {
       cam.idle += dt;
-      if (cam.idle > (EMBED ? 0 : 2.5)) cam.tLon += dt * 3.6;                    // drift when left alone
+      if (!spinPaused && cam.idle > (EMBED ? 0 : 2.5)) cam.tLon += dt * 3.6;                    // drift when left alone
       cam.tLon += cam.vLon * dt; cam.tLat += cam.vLat * dt; cam.vLon *= Math.pow(0.04, dt); cam.vLat *= Math.pow(0.04, dt);
     }
     cam.tLat = Math.max(-78, Math.min(78, cam.tLat)); cam.tDist = Math.max(1.22, Math.min(6, cam.tDist));
     cam.intro = Math.min(1, cam.intro + dt / 3.2);
     const k = Math.min(1, dt * (cam.intro < 1 ? 1.6 : 7));
     cam.lon += (cam.tLon - cam.lon) * k; cam.lat += (cam.tLat - cam.lat) * k; cam.dist += (cam.tDist - cam.dist) * k;
+    if (!window._tsCoords) window._tsCoords = { la: $("#tsLat"), lo: $("#tsLon"), al: $("#tsAlt") };
+    if (window._tsCoords.la) {
+      const la = cam.lat, lo = ((cam.lon % 360) + 540) % 360 - 180;
+      const altKm = Math.max(120, Math.round((cam.dist - 1) * 6371));
+      window._tsCoords.la.textContent = Math.abs(la).toFixed(4).padStart(7, "0") + "\u00b0 " + (la >= 0 ? "N" : "S");
+      window._tsCoords.lo.textContent = Math.abs(lo).toFixed(4).padStart(8, "0") + "\u00b0 " + (lo >= 0 ? "E" : "W");
+      if (window._tsCoords.al) window._tsCoords.al.textContent = altKm.toLocaleString("en-US") + " km";
+    }
     const asp = W / H; viewD = 1 + (cam.dist - 1) * (asp < 1 ? Math.min(2.9, 1.12 / asp) : 1);
     EYE = ll(cam.lon, cam.lat, viewD); PROJ = persp(34 * DEG, asp, 0.05, 40); VIEW = lookAt(EYE); MVP = mul(PROJ, VIEW);
   }
@@ -362,7 +372,7 @@
       routes: `${sw(C.route)} arcs: scheduled routes (a 2014 snapshot) · ${sw([1, 1, 1])} airports. The sparks riding the arcs show direction only; they are not real flights.`,
       ships: `${sw(C.ship)} still points: ports worldwide · moving points with a trail: real ships, Baltic only.`,
       rail: `${sw(C.rail)} lines: railways worldwide · moving points: real trains, Finland only. The pulses on the lines are decoration.`,
-      roads: `${sw(C.road)} lines: major highways · bright points: live traffic counters in Finland, brighter and larger with more vehicles.`,
+      roads: `${sw([1, 0.32, 0.18])} peak rush hour ?? ${sw([1, 0.78, 0.28])} daytime flow ?? ${sw([0.62, 0.88, 1])} overnight ?? ${sw(C.road)} highways · bright points: live traffic counters in Finland, brighter and larger with more vehicles.`,
       net: `${sw(C.cable)} lines: communication cables · ${sw(C.dc)} points: data centres.`,
       power: FUEL.map((f) => `${sw(f[1])} ${f[0]}`).join(" · ") + `. Larger points are bigger stations.`,
       mil: MIL.map((k) => `${sw(k[1])} ${k[0].toLowerCase()}`).join(" · ") + `. Only the sites volunteers have mapped in OpenStreetMap, so it is not a complete list.`,
@@ -501,7 +511,12 @@
     if (w.land) { buildLand(); if (!EARTHPX) loadEarthColours(); }
     if (w.coast) M.coast = mesh(P_LINE, LINE, lineVerts(w.coast, C.coast, 0.42), gl.LINES);
     if (w.rails) { M.rails = mesh(P_LINE, LINE, lineVerts(w.rails, C.rail, 0.2), gl.LINES); L.rail.count(w.rails.length); L.rail.status("static", "network: Natural Earth · live trains: connecting"); }
-    if (w.roads) { M.roads = mesh(P_LINE, LINE, lineVerts(w.roads, C.road, 0.16), gl.LINES); L.roads.count(w.roads.length); L.roads.status("static", "major highways: Natural Earth · live counts: connecting"); }
+    if (w.roads) {
+      M.roads = mesh(P_LINE, LINE, lineVerts(w.roads, C.road, 0.16), gl.LINES);
+      initRoadFlow(w.roads);
+      L.roads.count(w.roads.length);
+      L.roads.status("part", "global rush-hour flow model (local time) + live counters (Finland)");
+    }
     if (w.cables) { M.cables = mesh(P_LINE, LINE, lineVerts(w.cables.map((c) => c.p), C.cable, 0.34), gl.LINES); }
     if (w.dcs) { { const a = []; for (const d of w.dcs) { const p = ll(d[0], d[1]), c = ramp([[1, 0.2, 0.75], [1, 0.4, 0.95], [1, 0.75, 0.95], [0.75, 0.6, 1]], rnd()); a.push(p[0], p[1], p[2], c[0], c[1], c[2], 0.9, 1.4 + rnd() * 0.7, rnd()); } M.dcs = mesh(P_POINT, POINT, a, gl.POINTS); } L.net.count(w.dcs.length);
       for (const d of w.dcs) picks.push({ p: ll(d[0], d[1]), layer: "net", kind: "Data centre", title: d[2] || "Data centre", sub: d[3] || "OpenStreetMap" }); }
@@ -752,7 +767,7 @@
     setTimeout(pollSnapshot, 100000);
   }
   function takePlanes(j, t) {
-    for (const a of j.ac || []) {
+    for (const a of j.ac || j.aircraft || []) {
       if (a.lat == null || a.lon == null || typeof a.alt_baro !== "number") continue;
       const sp = (a.gs || 0) * 0.5144 / EARTH, d = heading(a.lon, a.lat, a.track || 0);
       planes.map.set(a.hex, { p: ll(a.lon, a.lat), v: [d[0] * sp, d[1] * sp, d[2] * sp], t0: t - Math.min(a.seen_pos || 0, 60), alt: 0.003 + Math.min(a.alt_baro, 45000) / 45000 * 0.011, seen: t,
@@ -763,7 +778,7 @@
     if (!L.planes.on || document.hidden) return setTimeout(pollPlanes, 3000);
     flip = !flip; const [lat, lon] = flip && !EMBED ? [cam.lat, ((cam.lon + 540) % 360) - 180] : HUBS[hubI++ % HUBS.length];
     try {
-      const r = await fetch(`https://api.adsb.lol/v2/lat/${lat.toFixed(2)}/lon/${lon.toFixed(2)}/dist/250`, { signal: AbortSignal.timeout(12000) });
+      const r = await fetch(`/api/adsb/v2/lat/${lat.toFixed(2)}/lon/${lon.toFixed(2)}/dist/250`, { signal: AbortSignal.timeout(12000) });
       if (!r.ok) throw new Error(r.status);
       const j = await r.json(), t = now();
       takePlanes(j, t);
@@ -777,21 +792,57 @@
     setTimeout(pollPlanes, planeFails >= 3 ? 30000 : EMBED ? 5000 : 2200);
   }
 
+  // Global maritime corridors for Open Waters AIS (bbox = minLat,minLon,maxLat,maxLon, each <= 96 sq deg)
+  const SEA_ZONES = [
+    ["48,-6,56,6", "English Channel & North Sea"],
+    ["36,-78,44,-68", "US East Coast"],
+    ["32,-125,40,-116", "US West Coast"],
+    ["24,-96,31,-82", "Gulf of Mexico"],
+    ["-2,99,6,108", "Singapore & Malacca"],
+    ["19,110,26,122", "South China Sea"],
+    ["30,130,38,141", "Japan & East China Sea"],
+    ["54,10,62,22", "Baltic Sea"],
+    ["34,-7,40,3", "Gibraltar & W. Med"],
+    ["24,31,33,38", "Suez & Red Sea"],
+    ["22,50,29,59", "Persian Gulf"],
+    ["6,-83,12,-76", "Panama Canal"],
+    ["-37,145,-28,155", "SE Australia"],
+    ["-36,15,-28,26", "Cape of Good Hope"]
+  ];
+  let seaI = 0, seaOk = false;
+
   async function pollShips() {
     if (!L.ships.on || document.hidden) return setTimeout(pollShips, 3000);
+    const [bb] = SEA_ZONES[seaI++ % SEA_ZONES.length];
     try {
-      const j = await (await fetch("https://meri.digitraffic.fi/api/ais/v1/locations", { signal: AbortSignal.timeout(30000) })).json(), t = now(), wall = Date.now();
-      ships.map.clear();
+      const r = await fetch("https://ais.openwaters.io/v1/vessels?bbox=" + bb, { signal: AbortSignal.timeout(15000) });
+      if (!r.ok) throw new Error(r.status);
+      const j = await r.json(), t = now();
       for (const f of j.features || []) {
-        const pr = f.properties || {}, c = f.geometry?.coordinates, age = (wall - (pr.timestampExternal || 0)) / 1000;
-        if (!c || age > 900 || !(pr.sog > 0.5) || pr.sog > 60) continue;
-        const sp = pr.sog * 0.5144 / EARTH, d = heading(c[0], c[1], pr.cog || 0);
-        ships.map.set(pr.mmsi, { p: ll(c[0], c[1]), v: [d[0] * sp, d[1] * sp, d[2] * sp], t0: t - Math.max(0, age), alt: 0.0015, title: "Vessel MMSI " + pr.mmsi, sub: `${pr.sog.toFixed(1)} kt · course ${Math.round(pr.cog || 0)}°` });
+        const pr = f.properties || {}, c = f.geometry?.coordinates;
+        if (!c || !(pr.sog > 0.5) || pr.sog > 60) continue;
+        const mmsi = pr.mmsi || f.id;
+        if (!mmsi) continue;
+        const sp = pr.sog * 0.5144 / EARTH, d = heading(c[0], c[1], pr.cog || pr.heading || 0);
+        const nm = (pr.name || "").trim();
+        const flag = pr.flag ? ` (${pr.flag})` : "";
+        const dest = (pr.destination || "").trim();
+        const title = nm ? `${nm}${flag}` : `Vessel MMSI ${mmsi}${flag}`;
+        const subParts = [`${Number(pr.sog).toFixed(1)} kt`, `course ${Math.round(pr.cog || pr.heading || 0)}\u00b0`];
+        if (dest) subParts.push(`\u2192 ${dest}`);
+        if (pr.length) subParts.push(`${pr.length}m`);
+        ships.map.set(mmsi, { p: ll(c[0], c[1]), v: [d[0] * sp, d[1] * sp, d[2] * sp], t0: t, seen: t, alt: 0.0015, title, sub: subParts.join(" \u00b7 ") });
       }
+      // Prune stale vessels older than 12 minutes
+      for (const [k, m] of ships.map) if (m.seen && t - m.seen > 720) ships.map.delete(k);
       ships.dirty = true;
-      L.ships.status("part", `${ships.map.size.toLocaleString("en-US")} ships under way, live (Baltic · Fintraffic) · ports worldwide`);
-    } catch (e) { if (!ships.map.size) L.ships.status("static", "ports: Natural Earth · live ships not reachable right now"); }
-    setTimeout(pollShips, 60000);
+      seaOk = true;
+      L.ships.count(ships.map.size);
+      L.ships.status("live", `${ships.map.size.toLocaleString("en-US")} vessels under way, live (Open Waters AIS \u00b7 sweeping ${SEA_ZONES.length} global sea lanes)`);
+    } catch (e) {
+      if (!seaOk && !ships.map.size) L.ships.status("static", "ports: Natural Earth \u00b7 live vessels temporarily unreachable");
+    }
+    setTimeout(pollShips, seaI < SEA_ZONES.length ? 1600 : 4500);
   }
 
   async function pollTrains() {
@@ -812,6 +863,84 @@
   }
 
   // Road traffic: live counting stations where an open feed exists (Finland): brighter and larger = more vehicles per hour.
+  // Global local-time rush-hour road traffic simulator along Natural Earth's world highway network
+  const roadAgents = [];
+  let roadFlowBuf = null, roadFlowLast = 0;
+  function rushLoad(lon, utcHr, isWknd) {
+    const h = ((utcHr + lon / 15) % 24 + 24) % 24;
+    const am = Math.exp(-Math.pow((h - 8.2) / 1.45, 2)) * (isWknd ? 0.35 : 0.92);
+    const pm = Math.exp(-Math.pow((h - 17.5) / 1.85, 2)) * (isWknd ? 0.62 : 1.0);
+    const mid = Math.exp(-Math.pow((h - 13.0) / 3.8, 2)) * 0.45;
+    return Math.min(1, 0.12 + Math.max(am, pm, mid));
+  }
+  function initRoadFlow(roads) {
+    roadAgents.length = 0;
+    const segs = [];
+    for (const line of roads || []) {
+      if (!Array.isArray(line) || line.length < 2) continue;
+      for (let i = 0; i < line.length - 1; i++) {
+        const a = line[i], b = line[i + 1];
+        const dl = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (dl > 0.08 && dl < 25) segs.push([a[0], a[1], b[0], b[1], dl]);
+      }
+    }
+    if (!segs.length) return;
+    const TARGET = Math.min(3600, Math.max(1200, segs.length));
+    for (let i = 0; i < TARGET; i++) {
+      const s = segs[(i * 7919) % segs.length];
+      const dir = (i & 1) ? 1 : -1;
+      const u = ((i * 0.6180339887) % 1);
+      const spd = (0.045 + ((i * 17) % 10) * 0.004) / Math.max(0.35, s[4]);
+      roadAgents.push({ x0: s[0], y0: s[1], x1: s[2], y1: s[3], lon: (s[0] + s[2]) * 0.5, u, dir, spd, phase: (i * 0.37) % 1 });
+    }
+    roadFlowBuf = new Float32Array(roadAgents.length * 9);
+    M.roadFlow = mesh(P_POINT, POINT, null, gl.POINTS, true);
+    // Add 16 global metro traffic hubs to clickable/hoverable picks
+    const METROS = [
+      [-74.0, 40.7, "New York Metro"], [-118.2, 34.05, "Los Angeles"], [-87.6, 41.88, "Chicago"], [-95.37, 29.76, "Houston"],
+      [-0.12, 51.51, "London M25"], [2.35, 48.86, "Paris Peripherique"], [13.4, 52.52, "Berlin"], [139.69, 35.69, "Tokyo Expressways"],
+      [126.98, 37.57, "Seoul"], [121.47, 31.23, "Shanghai"], [72.88, 19.08, "Mumbai"], [151.21, -33.87, "Sydney"],
+      [-46.63, -23.55, "Sao Paulo"], [-99.13, 19.43, "Mexico City"], [31.24, 30.04, "Cairo"], [55.27, 25.2, "Dubai"]
+    ];
+    const d0 = new Date(), uh = d0.getUTCHours() + d0.getUTCMinutes() / 60, wk = (d0.getUTCDay() === 0 || d0.getUTCDay() === 6);
+    for (const [lon, lat, nm] of METROS) {
+      const ld = rushLoad(lon, uh, wk);
+      const lh = Math.floor(((uh + lon / 15) % 24 + 24) % 24);
+      const state = ld > 0.78 ? "Peak rush hour" : ld > 0.48 ? "Active daytime flow" : "Light overnight flow";
+      picks.push({ p: ll(lon, lat), layer: "roads", kind: "Road traffic", title: nm, sub: `${state} (${Math.round(ld * 100)}% load) \u00b7 ~${String(lh).padStart(2, "0")}:00 local` });
+    }
+  }
+  function stepRoadFlow(t) {
+    if (!M.roadFlow || !roadAgents.length) return;
+    if (t - roadFlowLast < 0.05) return;
+    const dt = Math.min(0.15, roadFlowLast ? (t - roadFlowLast) : 0.05);
+    roadFlowLast = t;
+    const d = new Date();
+    const utcHr = d.getUTCHours() + d.getUTCMinutes() / 60;
+    const isWknd = d.getUTCDay() === 0 || d.getUTCDay() === 6;
+    const buf = roadFlowBuf;
+    let k = 0;
+    for (let i = 0; i < roadAgents.length; i++) {
+      const a = roadAgents[i];
+      const ld = rushLoad(a.lon, utcHr, isWknd);
+      // Heavy rush hour moves slower & denser; free-flow moves faster
+      const vMult = 1.25 - ld * 0.65;
+      a.u = (a.u + a.dir * a.spd * vMult * dt + 1) % 1;
+      const lon = a.x0 + (a.x1 - a.x0) * a.u;
+      const lat = a.y0 + (a.y1 - a.y0) * a.u;
+      const p = ll(lon, lat);
+      // Colour ramp: overnight cool white-cyan -> daytime warm gold -> rush hour vivid red-orange
+      let r, g, b, sz, al;
+      if (ld > 0.72) { r = 1.0; g = 0.28 + (1 - ld) * 1.1; b = 0.16; sz = 2.4; al = 0.88; }
+      else if (ld > 0.42) { r = 1.0; g = 0.78; b = 0.28; sz = 1.9; al = 0.72; }
+      else { r = 0.62; g = 0.88; b = 1.0; sz = 1.4; al = 0.42; }
+      buf[k++] = p[0]; buf[k++] = p[1]; buf[k++] = p[2];
+      buf[k++] = r; buf[k++] = g; buf[k++] = b;
+      buf[k++] = al; buf[k++] = sz; buf[k++] = a.phase;
+    }
+    M.roadFlow.set(buf);
+  }
+
   let roadStations = null;
   async function pollRoads() {
     if (!L.roads.on || document.hidden) return setTimeout(pollRoads, 3000);
@@ -1587,7 +1716,7 @@
   // Aircraft around the spot, asked for with the position rounded to a tenth of a degree (about 10 km).
   async function nearMe() {
     if (!me.on || planeSnap) return; const at = me.p;                  // with the snapshot there is nothing to ask for, so no position is sent anywhere
-    try { const r = await fetch(`https://api.adsb.lol/v2/lat/${me.lat.toFixed(1)}/lon/${me.lon.toFixed(1)}/dist/100`, { signal: AbortSignal.timeout(12000) }); if (r.ok) { takePlanes(await r.json(), now()); planes.dirty = true; } } catch (e) {}
+    try { const r = await fetch(`/api/adsb/v2/lat/${me.lat.toFixed(1)}/lon/${me.lon.toFixed(1)}/dist/100`, { signal: AbortSignal.timeout(12000) }); if (r.ok) { takePlanes(await r.json(), now()); planes.dirty = true; } } catch (e) {}
     if (me.on && me.p === at) setTimeout(nearMe, 20000);
   }
   // How high something stands above the horizon of a place (degrees), and how far away it is (km).
@@ -1745,7 +1874,7 @@
     else { drawPoints(M.sea, t, { reveal, sun: 1, twinkle: 0.7, wave: 1.6 }); drawPoints(M.land, t, { reveal, sun: 1, twinkle: 0.3, wave: 1 }); }
     drawLines(M.coast, t, { lift: 0.0005, tint: [0.25, 0.9, 1], gradF: 5, gradMix: 0.7, pulse: 0.5, freq: 1.5, speed: 0.12, hot: [0.8, 1, 1] });
     if (L.pop.on) drawPoints(M.lights, t, { lift: 0.0008, sun: 2, twinkle: 0.5 });
-    if (L.roads.on) { drawLines(M.roads, t, { lift: 0.001, pulse: 1, freq: 28, speed: 0.55, hot: [1, 0.95, 0.7], tint: [1, 0.3, 0.45], gradF: 30 }); drawPoints(M.roadLive, t, { lift: 0.002, twinkle: 0.6 }); }
+    if (L.roads.on) { stepRoadFlow(t); drawLines(M.roads, t, { lift: 0.001, pulse: 1, freq: 28, speed: 0.55, hot: [1, 0.95, 0.7], tint: [1, 0.3, 0.45], gradF: 30 }); drawPoints(M.roadFlow, t, { lift: 0.0016, twinkle: 0.25 }); drawPoints(M.roadLive, t, { lift: 0.0022, twinkle: 0.6 }); }
     if (L.rail.on) drawLines(M.rails, t, { lift: 0.0012, pulse: 1, freq: 20, speed: 0.4, hot: [0.95, 1, 0.7], tint: [0.2, 0.95, 0.75], gradF: 24 });
     if (L.net.on) { drawLines(M.cables, t, { lift: 0.0016, pulse: 1.3, freq: 7, speed: 0.6, hot: [1, 1, 1], tint: [0.75, 0.3, 1], gradF: 9 }); drawPoints(M.dcs, t, { lift: 0.0022, twinkle: 0.55 }); }
     if (L.ships.on) { drawPoints(M.ports, t, { lift: 0.0018, twinkle: 0.3 }); if (live) drawOther(ships.mesh, P_MOVER, t); }
@@ -1799,6 +1928,26 @@
   else if (QS.has("tour")) setTimeout(startTour, 7000);              // world-pulse.html?tour starts the tour by itself
   if (/[?&]board/.test(location.search)) { $("#board").hidden = false; $("#panel").open = false; }
   L.planes.status("off", "connecting to live feed"); L.rain.status("off", "loading the latest satellite image");
+
+  const spinBtn = $("#spinBtn");
+  if (spinBtn) {
+    spinBtn.onclick = () => {
+      spinPaused = !spinPaused;
+      spinBtn.setAttribute("aria-pressed", String(spinPaused));
+      spinBtn.classList.toggle("on", spinPaused);
+      spinBtn.innerHTML = spinPaused ? "&#9654; Resume spin" : "&#10074;&#10074; Pause spin";
+    };
+  }
+  const setAllLayers = (val) => {
+    for (const k of Object.keys(L)) {
+      L[k].on = val;
+      if (L[k].el) L[k].el.setAttribute("aria-pressed", String(val));
+    }
+  };
+  const allBtn = $("#allLayersBtn"), clrBtn = $("#clearLayersBtn");
+  if (allBtn) allBtn.onclick = () => setAllLayers(true);
+  if (clrBtn) clrBtn.onclick = () => setAllLayers(false);
+
   setTimeout(pollPlanes, 1200); setTimeout(pollShips, 2500); setTimeout(pollTrains, 3500); setTimeout(pollRoads, 4500); setTimeout(pollRain, 800); setTimeout(pollQuakes, 1500); setTimeout(pollEvents, 2000); setTimeout(pollAurora, 3000); setTimeout(pollIss, 1000); setTimeout(pollClouds, 1800); loadSats();
   tick();
 })();
