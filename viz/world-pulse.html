@@ -171,6 +171,14 @@
   #skFab { display:none; position:fixed; right:12px; bottom:140px; z-index:26; width:46px; height:46px; border-radius:50%; color:var(--cyan); font-size:22px; line-height:1; cursor:pointer; background:rgba(10,6,24,.85); box-shadow:0 0 16px rgba(94,234,212,.3); }
   @media (max-width:900px), (pointer:coarse) { #skFab { display:block; } }
   body.away #skFab, body.embed #skFab { display:none; }
+  #focusBar[hidden], #seek[hidden] { display:none; }
+  #skBar { display:none; position:fixed; top:14px; left:50%; transform:translateX(-50%); z-index:24; align-items:center; gap:9px; width:min(360px, calc(100vw - 780px)); min-width:190px; padding:8px 10px 8px 14px; border-radius:99px; color:var(--mute); font:inherit; font-size:12.5px; cursor:text; background:rgba(10,6,24,.72); border:1px solid rgba(94,234,212,.35); box-shadow:0 0 18px rgba(94,234,212,.15); }
+  #skBar:hover { color:var(--ink); border-color:rgba(94,234,212,.7); box-shadow:0 0 22px rgba(94,234,212,.3); }
+  #skBar .g { color:var(--cyan); font-size:16px; }
+  #skBar .w { flex:1; text-align:left; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #skBar kbd { font:11px ui-monospace,Consolas,monospace; color:var(--mute); border:1px solid var(--line); border-radius:5px; padding:1px 6px; }
+  @media (min-width:901px) and (pointer:fine) { #skBar { display:flex; } #focusBar { top:62px; } }
+  body.away #skBar, body.embed #skBar { display:none; }
   #me, #rp { padding:11px 14px 12px; }
   #me[hidden], #rp[hidden] { display:none; }
   .mk { font-size:9.5px; letter-spacing:.14em; text-transform:uppercase; color:var(--pink); padding-right:40px; }
@@ -340,6 +348,6 @@
 <section id="board" class="glass" hidden aria-label="Markets today"></section>
 <div id="ticker"><button id="boardBtn" class="tag" type="button" hidden><span class="dot delay"></span>Markets &#9652;</button><button id="surfBtn" class="tag" type="button" hidden>Surf report &#9652;</button><div id="tape" class="mono"></div></div>
 <div id="msg"></div>
-<script src="world-pulse.js?v=20261211next"></script>
+<script src="world-pulse.js?v=20261211seek"></script>
 </body>
 </html>
