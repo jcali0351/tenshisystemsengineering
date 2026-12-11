@@ -5,7 +5,8 @@
 // it from raw.githubusercontent.com and carries each aircraft forward along its course.
 // Each request covers 250 nautical miles around a point; POINTS are the world's busy airspaces, so the result is a
 // large sample of air traffic, not every flight. One row per aircraft:
-//   [longitude, latitude, course in degrees, ground speed in knots, altitude in feet, flight or registration, type, seconds before `at` it was seen]
+//   [longitude, latitude, course in degrees, ground speed in knots, altitude in feet, flight or registration, type, seconds before `at` it was seen,
+//    ICAO hex code, registration]  (the last two let the page's info card find a photo of that very aircraft)
 import { writeFileSync, mkdirSync } from "node:fs";
 
 const out = process.argv[2] || "/tmp/live";
@@ -33,7 +34,7 @@ for (const [lat, lon] of POINTS) {
       const j = await r.json(), t = Date.now(); ok++;
       for (const a of j.ac || []) {
         if (a.lat == null || a.lon == null || typeof a.alt_baro !== "number" || !(a.gs > 40) || (a.seen_pos || 0) > 40) continue;   // on the ground or stale
-        seen.set(a.hex, { t: t - (a.seen_pos || 0) * 1000, row: [Math.round(a.lon * 1000) / 1000, Math.round(a.lat * 1000) / 1000, Math.round(a.track || 0), Math.round(a.gs), Math.round(a.alt_baro / 25) * 25, (a.flight || "").trim() || a.r || "", a.t || ""] });
+        seen.set(a.hex, { hex: a.hex || "", reg: (a.r || "").trim(), t: t - (a.seen_pos || 0) * 1000, row: [Math.round(a.lon * 1000) / 1000, Math.round(a.lat * 1000) / 1000, Math.round(a.track || 0), Math.round(a.gs), Math.round(a.alt_baro / 25) * 25, (a.flight || "").trim() || a.r || "", a.t || ""] });
       }
       break;
     } catch (e) { console.log(`${lat},${lon}: ${e.message}`); break; }
@@ -43,5 +44,5 @@ for (const [lat, lon] of POINTS) {
 if (ok < POINTS.length / 2 || seen.size < 500) { console.log(`only ${ok} of ${POINTS.length} requests answered, ${seen.size} aircraft: not publishing`); process.exit(1); }
 const at = Date.now();
 mkdirSync(out, { recursive: true });
-writeFileSync(`${out}/planes.json`, JSON.stringify({ at: new Date(at).toISOString(), source: "adsb.lol", points: ok, ac: [...seen.values()].map((x) => [...x.row, Math.round((at - x.t) / 1000)]) }));
+writeFileSync(`${out}/planes.json`, JSON.stringify({ at: new Date(at).toISOString(), source: "adsb.lol", points: ok, ac: [...seen.values()].map((x) => [...x.row, Math.round((at - x.t) / 1000), x.hex, x.reg]) }));
 console.log(`planes.json: ${seen.size} aircraft from ${ok} of ${POINTS.length} requests`);

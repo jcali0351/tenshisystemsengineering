@@ -777,10 +777,10 @@
       const j = await r.json(), t = now(), age0 = (Date.now() - Date.parse(j.at)) / 1000;
       if (!(age0 < 1800)) throw new Error("old");
       planes.map.clear(); let n = 0;
-      for (const [lon, lat, trk, gs, alt, flight, type, dt] of j.ac) {
+      for (const [lon, lat, trk, gs, alt, flight, type, dt, hex, reg] of j.ac) {
         const age = age0 + dt; if (alt < 6000 && age > 240) continue;            // a low aircraft has probably landed or turned by now
         const sp = gs * 0.5144 / EARTH, d = heading(lon, lat, trk), p0 = ll(lon, lat), p = norm([p0[0] + d[0] * sp * age, p0[1] + d[1] * sp * age, p0[2] + d[2] * sp * age]);
-        planes.map.set("s" + n++, { p, v: [d[0] * sp, d[1] * sp, d[2] * sp], t0: t, alt: 0.003 + Math.min(alt, 45000) / 45000 * 0.011, seen: t, title: flight || "Aircraft", sub: `${type || "Aircraft"} · ${alt.toLocaleString("en-US")} ft · ${gs} kt` });
+        planes.map.set("s" + n++, { p, v: [d[0] * sp, d[1] * sp, d[2] * sp], t0: t, alt: 0.003 + Math.min(alt, 45000) / 45000 * 0.011, seen: t, title: flight || "Aircraft", sub: `${type || "Aircraft"} · ${alt.toLocaleString("en-US")} ft · ${gs} kt`, info: { hex, reg, type } });
       }
       planes.dirty = true; L.planes.count(planes.map.size);
       L.planes.status("delay", `seen at ${j.at.slice(11, 16)} UTC and carried forward along each course · adsb.lol · ${j.points} busy airspaces, so a large sample, not every flight`);
@@ -792,7 +792,8 @@
       if (a.lat == null || a.lon == null || typeof a.alt_baro !== "number") continue;
       const sp = (a.gs || 0) * 0.5144 / EARTH, d = heading(a.lon, a.lat, a.track || 0);
       planes.map.set(a.hex, { p: ll(a.lon, a.lat), v: [d[0] * sp, d[1] * sp, d[2] * sp], t0: t - Math.min(a.seen_pos || 0, 60), alt: 0.003 + Math.min(a.alt_baro, 45000) / 45000 * 0.011, seen: t,
-        title: (a.flight || "").trim() || a.r || a.hex, sub: `${a.t || "Aircraft"} · ${Math.round(a.alt_baro).toLocaleString("en-US")} ft · ${Math.round(a.gs || 0)} kt` });
+        title: (a.flight || "").trim() || a.r || a.hex, sub: `${a.t || "Aircraft"} · ${Math.round(a.alt_baro).toLocaleString("en-US")} ft · ${Math.round(a.gs || 0)} kt`,
+        info: { hex: a.hex, reg: (a.r || "").trim(), type: a.t, desc: a.desc, op: a.ownOp, year: a.year } });
     }
   }
   async function pollPlanes() {
@@ -852,7 +853,8 @@
         const subParts = [`${Number(pr.sog).toFixed(1)} kt`, `course ${Math.round(pr.cog || pr.heading || 0)}\u00b0`];
         if (dest) subParts.push(`\u2192 ${dest}`);
         if (pr.length) subParts.push(`${pr.length}m`);
-        ships.map.set(mmsi, { p: ll(c[0], c[1]), v: [d[0] * sp, d[1] * sp, d[2] * sp], t0: t, seen: t, alt: 0.0015, title, sub: subParts.join(" \u00b7 ") });
+        ships.map.set(mmsi, { p: ll(c[0], c[1]), v: [d[0] * sp, d[1] * sp, d[2] * sp], t0: t, seen: t, alt: 0.0015, title, sub: subParts.join(" \u00b7 ") ,
+          info: { type: pr.type, len: pr.length, beam: pr.beam, draught: pr.draught, dest, eta: pr.eta, flag: pr.flag, imo: pr.imo, mmsi, call: pr.callsign } });
       }
       // Prune stale vessels older than 12 minutes
       for (const [k, m] of ships.map) if (m.seen && t - m.seen > 720) ships.map.delete(k);
@@ -1617,23 +1619,137 @@
     const near = (p, layer) => { if (!L[layer].on || !facing(p)) return false; const s = project(p), d = (s[0] - mx) ** 2 + (s[1] - my) ** 2; if (d < bd) { bd = d; return true; } return false; };
     for (const o of picks) if (!(o.time > rt) && near(o.p, o.layer)) best = o;
     if (!replay.on) for (const [set, layer, kind] of [[iss, "space", "Space station · live"], [planes, "planes", planeSnap ? "Aircraft · a few minutes ago" : "Aircraft · live"], [ships, "ships", "Ship · live"], [trains, "rail", "Train · live"]])
-      for (const [key, m] of set.map) if (near(moverPos(m, t), layer)) best = { layer, kind, title: m.title, sub: m.sub, pos: (t2) => { const x = set.map.get(key); return x ? moverPos(x, t2) : null; } };
+      for (const [key, m] of set.map) if (near(moverPos(m, t), layer)) best = { layer, kind, title: m.title, sub: m.sub, info: m.info, pos: (t2) => { const x = set.map.get(key); return x ? moverPos(x, t2) : null; } };
     if (L.sats.on && SATS.length && !best) for (const sat of SATS) { const p = satNow(sat.el, t); if (dot(norm(p), EYE) < 1 / Math.hypot(p[0], p[1], p[2])) continue; const sc = project(p), d = (sc[0] - mx) ** 2 + (sc[1] - my) ** 2;
-      if (d < bd) { bd = d; best = { layer: "sats", sat: true, kind: "Satellite · live orbit", title: sat.name, sub: `${Math.round((sat.el[0] - 1) * 6371).toLocaleString("en-US")} km up`, pos: (t2) => satNow(sat.el, t2) }; } }
+      if (d < bd) { bd = d; best = { layer: "sats", sat: true, el: sat.el, kind: "Satellite · live orbit", title: sat.name, sub: `${Math.round((Math.hypot(p[0], p[1], p[2]) - 1) * 6371).toLocaleString("en-US")} km up`, pos: (t2) => satNow(sat.el, t2) }; } }
     if (!best && L.moon.on && moon.p) { const o = moonOnScreen(); if (o && !hiddenByEarth(moon.p.c) && (o.s[0] - mx) ** 2 + (o.s[1] - my) ** 2 < Math.max(rad, o.r) ** 2) best = moonCard(); }
     if (!best && L.sky.on && SKY) for (const s of SKY.named) { const q = projectSky(skyDir(s[0], s[1])); if (!q) continue; const d = (q[0] - mx) ** 2 + (q[1] - my) ** 2;
       if (d < bd) { bd = d; best = { layer: "sky", sky: [s[0], s[1]], kind: "Star" + (conName(s[4]) ? " · in " + conName(s[4]) : ""), title: s[3], sub: `magnitude ${s[2].toFixed(1)}${s[2] < 1.5 ? ", one of the brightest in the sky" : ""}` }; } }
     return best;
   }
+  /* ---------- info cards: a photo and a short write-up for whatever is clicked ----------
+     Loaded only on a click, and kept in memory for the visit. Aircraft photos come from Planespotters.net (their terms: the
+     photographer's name beside the photo, the photo linking to its page there, the image loaded straight from them);
+     everything else from Wikipedia's page summaries (credited and linked). Where no photo of the very thing exists the card
+     says whose picture it is: "the type", never passed off as this aircraft or ship. */
+  const INFO = new Map();
+  const once = (k, f) => { if (!INFO.has(k)) INFO.set(k, f().catch(() => null).then((v) => { if (!v) INFO.delete(k); return v; })); return INFO.get(k); };   // a miss is asked again next time
+  const wiki = (title) => once("w:" + title, () => fetch("https://en.wikipedia.org/api/rest_v1/page/summary/" + encodeURIComponent(title.replace(/ /g, "_")), { signal: AbortSignal.timeout(12000) })
+    .then((r) => r.ok ? r.json() : null).then((j) => j && j.type === "standard" && j.extract ? { title: j.title, text: j.extract, img: j.thumbnail && j.thumbnail.source, url: j.content_urls && j.content_urls.desktop.page } : null));
+  // the first title that exists and (when given) reads like the right kind of thing
+  async function wikiFind(titles, re) { for (const t of titles) { if (!t) continue; const w = await wiki(t); if (w && (!re || re.test(w.text))) return w; } return null; }
+  const spotted = (hex) => once("p:" + hex, () => fetch("https://api.planespotters.net/pub/photos/hex/" + encodeURIComponent(hex), { signal: AbortSignal.timeout(12000) })
+    .then((r) => r.ok ? r.json() : null).then((j) => { const p = j && j.photos && j.photos[0]; return p && p.link ? { img: (p.thumbnail_large || p.thumbnail).src, link: p.link, by: p.photographer || "Planespotters.net" } : null; }));
+  // ICAO aircraft type designators -> the Wikipedia page for that family
+  const AC_TYPES = [
+    [/^A31[89]|^A32[01]$/, "Airbus A320 family"], [/^A(19|20|21)N$/, "Airbus A320neo family"], [/^A33[89]$/, "Airbus A330neo"], [/^A3(3\d|30)|^A332|^A333/, "Airbus A330"],
+    [/^A35/, "Airbus A350"], [/^A388/, "Airbus A380"], [/^A34/, "Airbus A340"], [/^A30[06B]|^A3ST/, "Airbus A300"], [/^A310/, "Airbus A310"], [/^BCS|^A22/, "Airbus A220"],
+    [/^B73[345]$/, "Boeing 737 Classic"], [/^B73[6789]$/, "Boeing 737 Next Generation"], [/^B3[789X]M$/, "Boeing 737 MAX"], [/^B748/, "Boeing 747-8"], [/^B74/, "Boeing 747"],
+    [/^B75/, "Boeing 757"], [/^B76/, "Boeing 767"], [/^B77[89]$/, "Boeing 777X"], [/^B77/, "Boeing 777"], [/^B78/, "Boeing 787 Dreamliner"], [/^B712/, "Boeing 717"],
+    [/^MD11/, "McDonnell Douglas MD-11"], [/^MD8|^MD90/, "McDonnell Douglas MD-80"], [/^E[12]9[05]$|^E290|^E295/, "Embraer E-Jet E2 family"], [/^E1[79]\d|^E75/, "Embraer E-Jet family"],
+    [/^E1[34]5|^E45X/, "Embraer ERJ family"], [/^CRJ[1-2]/, "Bombardier CRJ100/200"], [/^CRJ/, "Bombardier CRJ700 series"], [/^DH8/, "De Havilland Canada Dash 8"],
+    [/^AT7/, "ATR 72"], [/^AT4/, "ATR 42"], [/^C15[02]$/, "Cessna 150"], [/^C172/, "Cessna 172"], [/^C182/, "Cessna 182 Skylane"], [/^C208/, "Cessna 208 Caravan"], [/^PC12/, "Pilatus PC-12"], [/^PC24/, "Pilatus PC-24"],
+    [/^BE[29]|^B350|^BE30/, "Beechcraft King Air"], [/^SR2/, "Cirrus SR22"], [/^P28/, "Piper PA-28 Cherokee"], [/^C30J/, "Lockheed Martin C-130J Super Hercules"], [/^C130/, "Lockheed C-130 Hercules"],
+    [/^C17$/, "Boeing C-17 Globemaster III"], [/^K35/, "Boeing KC-135 Stratotanker"], [/^A400/, "Airbus A400M Atlas"], [/^SU95/, "Sukhoi Superjet 100"], [/^A124/, "Antonov An-124 Ruslan"],
+    [/^E50P/, "Embraer Phenom 100"], [/^E55P/, "Embraer Phenom 300"], [/^CL30|^CL35/, "Bombardier Challenger 300"], [/^CL6/, "Bombardier Challenger 600 series"], [/^GL[57X]|^GLEX/, "Bombardier Global Express"],
+    [/^GLF6|^GA6C/, "Gulfstream G650"], [/^GLF5/, "Gulfstream G550"], [/^GLF4/, "Gulfstream IV"], [/^FA7X|^FA8X/, "Dassault Falcon 7X"], [/^F900/, "Dassault Falcon 900"], [/^C56X/, "Cessna Citation Excel"],
+    [/^C68A/, "Cessna Citation Latitude"], [/^H25/, "Hawker 800"], [/^LJ/, "Learjet 45"], [/^TBM/, "Socata TBM"], [/^DA42/, "Diamond DA42 Twin Star"], [/^DA40/, "Diamond DA40 Diamond Star"],
+    [/^EC35/, "Eurocopter EC135"], [/^EC45|^H145/, "Eurocopter EC145"], [/^AS50/, "Eurocopter AS350 Écureuil"], [/^B06/, "Bell 206"], [/^R44/, "Robinson R44"], [/^S76/, "Sikorsky S-76"],
+    [/^C919/, "Comac C919"], [/^AJ27/, "Comac ARJ21"]];
+  const acPage = (t) => { t = (t || "").toUpperCase(); for (const [re, page] of AC_TYPES) if (re.test(t)) return page; return null; };
+  // AIS ship type codes -> [what it is, its Wikipedia page]
+  function shipKind(i) {
+    const c = +i.type || 0, big = (+i.len || 0) >= 180;
+    if (c >= 80 && c <= 89) return ["Tanker", "Tanker (ship)"];
+    if (c >= 70 && c <= 79) return ["Cargo ship", "Cargo ship"];
+    if (c >= 60 && c <= 69) return big ? ["Cruise ship", "Cruise ship"] : ["Passenger ship or ferry", "Ferry"];
+    if (c >= 40 && c <= 49) return ["High-speed craft", "High-speed craft"];
+    return ({ 30: ["Fishing vessel", "Fishing vessel"], 31: ["Tug, towing", "Tugboat"], 32: ["Tug, towing", "Tugboat"], 52: ["Tug", "Tugboat"], 33: ["Dredger", "Dredger"], 35: ["Military vessel", "Warship"],
+      36: ["Sailing vessel", "Sailboat"], 37: ["Pleasure craft", "Yacht"], 50: ["Pilot boat", "Pilot boat"], 51: ["Search and rescue", "Search and rescue"], 55: ["Law enforcement", "Patrol boat"] })[c] || ["Vessel", "Ship"];
+  }
+  const SAT_PAGES = [
+    [/^ISS\b/, "International Space Station"], [/^CSS\b|TIANHE|TIANGONG/, "Tiangong space station"], [/^STARLINK/, "Starlink"], [/^ONEWEB/, "OneWeb"], [/^HST$/, "Hubble Space Telescope"],
+    [/^NAVSTAR|^GPS\b/, "Global Positioning System"], [/^GSAT0|GALILEO/, "Galileo (satellite navigation)"], [/GLONASS/, "GLONASS"], [/^BEIDOU/, "BeiDou"], [/^IRIDIUM/, "Iridium satellite constellation"],
+    [/^GOES/, "Geostationary Operational Environmental Satellite"], [/^METEOSAT|^MSG-/, "Meteosat"], [/^LANDSAT/, "Landsat program"], [/^SENTINEL/, "Copernicus Programme"], [/^TERRA$/, "Terra (satellite)"],
+    [/^AQUA$/, "Aqua (satellite)"], [/^NOAA (20|21)|^JPSS/, "Joint Polar Satellite System"], [/^NOAA/, "Polar Operational Environmental Satellites"], [/^GLOBALSTAR/, "Globalstar"], [/^ORBCOMM/, "Orbcomm"],
+    [/^KUIPER/, "Project Kuiper"], [/^QIANFAN|^THOUSAND SAILS/, "Qianfan"], [/^FLOCK|^DOVE|^SKYSAT|^PELICAN/, "Planet Labs"], [/^LEMUR/, "Spire Global"], [/^INTELSAT|^IS-\d/, "Intelsat"],
+    [/^SES[- ]|^ASTRA/, "SES S.A."], [/^TDRS/, "Tracking and Data Relay Satellite"], [/^O3B/, "O3b"], [/\bDEB\b/, "Space debris"], [/\bR\/B\b/, "Multistage rocket"]];
+  const satPage = (n) => { n = (n || "").toUpperCase(); for (const [re, page] of SAT_PAGES) if (re.test(n)) return page; return "Satellite"; };
+  function orbitFacts(el) {
+    const [a, e, i, , , , n] = el, lo = (a * (1 - e) - 1) * 6371, hi = (a * (1 + e) - 1) * 6371, mid = (lo + hi) / 2, per = 2 * Math.PI / n / 60;
+    const cls = Math.abs(mid - 35786) < 600 && e < 0.05 ? "Geostationary orbit, it hangs over one spot" : e > 0.25 ? "Highly elliptical orbit" : mid < 2000 ? "Low Earth orbit" : "Medium Earth orbit";
+    const f = (k) => Math.round(k).toLocaleString("en-US") + " km";
+    return [["Orbit", cls], ["Height", Math.abs(hi - lo) < 60 ? f(mid) : `${f(lo)} to ${f(hi)}`], ["One lap", per < 120 ? `${Math.round(per)} minutes` : `${(per / 60).toFixed(1)} hours`],
+      ["Tilt to the equator", `${(i / DEG).toFixed(1)}°`]];
+  }
+  const RES = (t) => t.replace(/ \([^)]*\)/g, "");
+  // AIS gives the arrival as "MM-DD hh:mm" in UTC with no year
+  const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const etaText = (e) => { const m = /^(\d\d)-(\d\d) (\d\d:\d\d)$/.exec(e || ""); return m && +m[1] >= 1 && +m[1] <= 12 && +m[2] >= 1 ? `, due ${+m[2]} ${MON[m[1] - 1]} ${m[3]} UTC` : ""; };
+  // What the card for o should hold: { photo, wiki, facts, links }. Unknown things return null and keep the plain card.
+  async function infoFor(o) {
+    const i = o.info || {}, facts = [], links = [];
+    if (o.layer === "planes") {
+      const page = acPage(i.type), [ph, w] = await Promise.all([i.hex ? spotted(i.hex) : null, page ? wiki(page) : null]);
+      if (i.reg) facts.push(["Registration", i.reg]); if (i.desc) facts.push(["Type", i.desc.replace(/\b\w+/g, (s) => s[0] + s.slice(1).toLowerCase())]); else if (w) facts.push(["Type", RES(w.title) + (i.type ? ` (${i.type})` : "")]);
+      if (i.op) facts.push(["Operator", i.op]); if (i.year) facts.push(["Built", i.year]);
+      if (i.hex) { facts.push(["Transponder", i.hex.toUpperCase()]); links.push(["Follow it on adsb.lol", "https://adsb.lol/?icao=" + encodeURIComponent(i.hex)]); }
+      return { photo: ph ? { img: ph.img, link: ph.link, credit: `Photo of this aircraft by ${ph.by}`, site: "Planespotters.net" } : w && w.img ? { img: w.img, link: w.url, credit: `A ${RES(w.title)}: the type, not this very aircraft`, site: "Wikipedia" } : null, wiki: w, facts, links };
+    }
+    if (o.layer === "ships" && o.info) {
+      const [what, page] = shipKind(i), w = await wiki(page);
+      facts.push(["Kind", what]); if (i.flag) facts.push(["Flag", i.flag]);
+      if (i.len) facts.push(["Size", `${i.len} m long${i.beam && i.beam < i.len / 2 ? `, ${i.beam} m wide` : ""}`]); if (i.draught) facts.push(["Draught", `${i.draught} m`]);
+      if (i.dest) facts.push(["Heading for", i.dest + etaText(i.eta)]); if (i.imo) facts.push(["IMO number", i.imo]); facts.push(["MMSI", i.mmsi]);
+      links.push(["Look it up on MarineTraffic", "https://www.marinetraffic.com/en/ais/details/ships/mmsi:" + encodeURIComponent(i.mmsi)]);
+      return { photo: w && w.img ? { img: w.img, link: w.url, credit: `A typical ${what.toLowerCase()}, not this very ship`, site: "Wikipedia" } : null, wiki: w, facts, links };
+    }
+    if (o.layer === "space") { const w = await wiki("International Space Station"); return w && { photo: w.img ? { img: w.img, link: w.url, credit: "The International Space Station", site: "Wikipedia" } : null, wiki: w, facts, links }; }
+    if (o.layer === "sats" && o.el) {
+      const page = satPage(o.title), w = await wiki(page);
+      return { photo: w && w.img ? { img: w.img, link: w.url, credit: page === "Satellite" ? "A typical satellite, not this very one" : RES(w.title), site: "Wikipedia" } : null, wiki: w, facts: orbitFacts(o.el), links };
+    }
+    if (o.layer === "rail") { const w = await wiki("Rail transport in Finland"); return w && { photo: w.img ? { img: w.img, link: w.url, credit: "Rail in Finland", site: "Wikipedia" } : null, wiki: w, facts, links }; }
+    // places: only a page that reads like the right kind of place counts, so a namesake town never stands in
+    const n = o.title, look = o.layer === "routes" ? [[n, n + " Airport", n + " International Airport"], /airport|airfield/i]
+      : o.layer === "ships" ? [["Port of " + n, n], /port|harbou?r/i]
+      : o.layer === "power" ? [[n, n + " Power Station", n + " power station"], /power|plant|dam|nuclear|wind|solar|generat/i]
+      : o.layer === "sky" ? [[n + " (star)", n], /\bstar\b/i] : null;
+    if (!look || !n) return null;
+    const w = await wikiFind(...look);
+    return w && { photo: w.img ? { img: w.img, link: w.url, credit: RES(w.title), site: "Wikipedia" } : null, wiki: w, facts, links };
+  }
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const shortText = (t) => { const s = t.split(/(?<=[.!?])\s+/); let out = ""; for (const x of s) { if (out && (out + x).length > 330) break; out += (out ? " " : "") + x; } return out; };
+  async function enrich(o) {
+    const box = document.createElement("div"); box.className = "ic loading"; box.innerHTML = `<div class="ic-wait">Looking it up&hellip;</div>`; tip.appendChild(box); tip.classList.add("rich");
+    const d = await infoFor(o);
+    if (sel !== o) return;                                              // the visitor moved on meanwhile
+    if (!d || (!d.photo && !d.wiki && !d.facts.length)) { box.remove(); tip.classList.remove("rich"); return refit(); }
+    let h = "";
+    if (d.photo) h += `<a class="ic-ph" href="${esc(d.photo.link)}" target="_blank" rel="noopener"><img src="${esc(d.photo.img)}" alt="${esc(d.photo.credit)}" loading="eager" decoding="async"></a>`
+      + `<div class="ic-cr">${esc(d.photo.credit)} &middot; <a href="${esc(d.photo.link)}" target="_blank" rel="noopener">${esc(d.photo.site)}</a></div>`;
+    if (d.facts.length) h += `<dl class="ic-fx">${d.facts.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>`;
+    if (d.wiki) h += `<p class="ic-tx">${esc(shortText(d.wiki.text))}</p>`;
+    const ln = d.links.slice(); if (d.wiki && d.wiki.url) ln.push([`More on Wikipedia: ${RES(d.wiki.title)}`, d.wiki.url]);
+    if (ln.length) h += `<div class="ic-ln">${ln.map(([k, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(k)} &rarr;</a>`).join("")}</div>`;
+    box.className = "ic"; box.innerHTML = h;
+    const img = box.querySelector("img"); if (img) { img.onload = refit; img.onerror = () => { img.closest("a").remove(); refit(); }; }
+    refit();
+  }
+  let tipAt = null;
+  function refit() { if (tipAt && !tip.classList.contains("card")) placeTip(tipAt[0], tipAt[1]); }
   // card: a sheet in the bottom dock with a close button (touch and small screens); otherwise a tooltip beside the point.
   function showTip(o, mx, my, card) {
     tip.innerHTML = `<button class="x" type="button" aria-label="Close">&times;</button><div class="k"></div><div class="t"></div><div class="s"></div>`;
     tip.children[1].textContent = o.kind; tip.children[2].textContent = o.title; tip.children[3].textContent = o.sub || "";
     tip.children[0].onclick = () => select(null);
-    tip.classList.toggle("card", !!card); tip.style.display = "block";
+    tip.classList.remove("rich"); tip.classList.toggle("card", !!card); tip.style.display = "block";
     if (card) { tip.style.left = tip.style.top = ""; } else placeTip(mx, my);
   }
-  const placeTip = (x, y) => { tip.style.left = Math.max(8, Math.min(W - 260, x + 14)) + "px"; tip.style.top = Math.max(8, y - 10) + "px"; };
+  // beside the point, kept on screen whatever its size (a clicked card with a photo is much taller than a hover tip)
+  const placeTip = (x, y) => { tipAt = [x, y]; const w = tip.offsetWidth || 260, h = tip.offsetHeight || 60, right = x + 14 + w > W - 8;
+    tip.style.left = Math.max(8, right ? x - 14 - w : x + 14) + "px"; tip.style.top = Math.max(8, Math.min(H - 44 - h, y - 10)) + "px"; };
   function hover(mx, my) {
     if (sel) return;
     const o = pickAt(mx, my, 15);
@@ -1644,6 +1760,7 @@
     if (!sel) { tip.style.display = "none"; tip.classList.remove("card"); selEl.style.display = "none"; return; }
     if (card && narrow()) { $("#panel").open = false; $("#board").hidden = true; }
     showTip(sel, mx, my, card);
+    if (PLANET === "earth" && ["planes", "ships", "space", "sats", "rail", "routes", "power", "sky"].includes(sel.layer)) enrich(sel);
   }
   function tap(mx, my, type) { const touch = type !== "mouse"; select(pickAt(mx, my, touch ? 30 : 16), mx, my, touch || SMALL); }
   // The ring marks the selection, or the subject of the current tour stop, and follows it as things move.
