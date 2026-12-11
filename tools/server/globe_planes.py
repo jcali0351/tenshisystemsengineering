@@ -10,7 +10,8 @@ cron runs it every four minutes (see README.md) and it writes data/live/planes.j
 The feed only allows so many requests from one address, so a run asks for what it can in its time (one request at a
 time, waiting whenever told to slow down), starts where the last run stopped (data/live/.cursor), and keeps the aircraft
 the last snapshot had from areas it did not reach this time, if seen in the last ten minutes. Two or three runs cover
-the whole list. Python standard library only. Usage: globe_planes.py OUT_DIR
+the whole list. It also keeps the last 24 hours for the globe's Replay: one frame every 20 minutes in
+data/live/planes-24h.json, each frame the aircraft positions to a tenth of a degree. Python standard library only. Usage: globe_planes.py OUT_DIR
 """
 import calendar, json, os, sys, time, urllib.request, urllib.error
 
@@ -86,7 +87,31 @@ def main():
     with open(tmp, "w") as f:
         json.dump({"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(at)), "source": "adsb.lol", "points": len(POINTS), "ac": rows}, f, separators=(",", ":"))
     os.replace(tmp, os.path.join(OUT, "planes.json"))   # visitors never read a half-written file
+    keep_history(rows, at)
     print(f"planes.json: {len(seen)} aircraft ({fresh} fresh from {ok} of {asked} areas asked, the rest kept from the last run)")
+
+
+FRAME, DAY, MAX_PTS = 1200, 86400, 7000
+
+
+def keep_history(rows, at):
+    """Add a frame to the 24-hour history when the last one is 20 minutes old, and drop frames older than a day."""
+    path = os.path.join(OUT, "planes-24h.json")
+    try:
+        h = json.load(open(path))
+    except Exception:
+        h = {"step": FRAME, "frames": []}
+    frames = [f for f in h.get("frames", []) if at - f["at"] < DAY + FRAME]
+    if frames and at - frames[-1]["at"] < FRAME - 60:
+        return
+    pts = []
+    for r in rows[:MAX_PTS]:
+        pts += [round(r[0] * 10), round(r[1] * 10)]
+    frames.append({"at": round(at), "n": len(rows), "p": pts})
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump({"step": FRAME, "frames": frames}, f, separators=(",", ":"))
+    os.replace(tmp, path)
 
 
 if __name__ == "__main__":

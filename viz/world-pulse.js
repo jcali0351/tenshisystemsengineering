@@ -63,7 +63,7 @@
   const DOT_FS = `in vec4 vColor; out vec4 o; void main(){ float d = length(gl_PointCoord - 0.5); float a = smoothstep(0.5, 0.12, d); o = vec4(vColor.rgb, vColor.a * a); }`;
 
   const P_POINT = program(`in vec3 aPos; in vec4 aColor; in float aSize; in float aSeed;
-    uniform mat4 uMVP; uniform float uTime, uPx, uLift, uReveal, uSunMix, uTwinkle, uWave, uAlpha; uniform vec3 uSun; ${VIS}
+    uniform mat4 uMVP; uniform float uTime, uPx, uLift, uReveal, uSunMix, uTwinkle, uWave, uAlpha, uKeep, uBig; uniform vec3 uSun; ${VIS}
     out vec4 vColor;
     void main(){ vec3 n = normalize(aPos); gl_Position = uMVP * vec4(aPos * (1.0 + uLift), 1.0);
       float tw = 1.0 - uTwinkle * (0.5 + 0.5 * sin(uTime * (1.0 + aSeed * 2.0) + aSeed * 60.0));
@@ -73,18 +73,18 @@
       c += vec3(1.0, 0.45, 0.25) * dusk * 0.35;
       float nightOnly = uSunMix > 1.5 ? 1.0 - smoothstep(-0.18, 0.06, dot(n, uSun)) : 1.0;
       float wv = pow(0.5 + 0.5 * sin(dot(n, vec3(0.6, 0.3, 0.74)) * 16.0 - uTime * 1.3 + aSeed * 0.8), 10.0) * uWave;   // light sweeping across the surface
-      float show = step(aSeed, uReveal * 1.02);
+      float show = step(aSeed, uReveal * 1.02) * max(step(aSeed, uKeep), step(uBig, aSize));   // zoomed out, the small ones thin out
       vColor = vec4(c + wv * 0.25, aColor.a * vis(n) * tw * show * nightOnly * (1.0 + wv * 2.2) * uAlpha); gl_PointSize = max(1.0, aSize * uPx); }`, DOT_FS);
 
   // Data centres: unlike any other dot, a small diamond with a heartbeat (two quick flashes, then rest) and a ring of
   // light spreading out from it on each beat, every centre on its own moment. Reduced motion: still, no ring.
   const P_DC = program(`in vec3 aPos; in vec4 aColor; in float aSize; in float aSeed;
-    uniform mat4 uMVP; uniform float uTime, uPx, uLift, uMotion; ${VIS}
+    uniform mat4 uMVP; uniform float uTime, uPx, uLift, uMotion, uKeep; ${VIS}
     out vec4 vColor; out float vPh, vBeat;
     void main(){ vec3 n = normalize(aPos); gl_Position = uMVP * vec4(aPos * (1.0 + uLift), 1.0);
       float ph = fract(uTime * 0.45 + aSeed);                                          // one beat every ~2.2 s
       float beat = (exp(-pow(ph * 20.0, 2.0)) + exp(-pow((1.0 - ph) * 20.0, 2.0)) + 0.75 * exp(-pow((ph - 0.17) * 20.0, 2.0))) * uMotion;
-      vPh = ph; vBeat = beat; vColor = vec4(mix(aColor.rgb, vec3(1.0), clamp(beat, 0.0, 1.0) * 0.65), aColor.a * vis(n));
+      vPh = ph; vBeat = beat; vColor = vec4(mix(aColor.rgb, vec3(1.0), clamp(beat, 0.0, 1.0) * 0.65), aColor.a * vis(n) * step(aSeed, uKeep));
       gl_PointSize = max(9.0, aSize * uPx * 6.5); }`,
     `in vec4 vColor; in float vPh, vBeat; uniform float uMotion; out vec4 o;
     void main(){ vec2 q = (gl_PointCoord - 0.5) * 2.0; float d = length(q), dm = abs(q.x) + abs(q.y);
@@ -267,7 +267,7 @@
   { const a = (QS.get("at") || "").split(",").map(Number);          // a shared view: ?at=longitude,latitude,distance
     if (a.length === 3 && a.every(Number.isFinite)) { cam.lon = cam.tLon = a[0]; cam.lat = cam.tLat = Math.max(-78, Math.min(78, a[1])); cam.dist = cam.tDist = Math.max(1.22, Math.min(6, a[2])); cam.intro = 1; cam.idle = -45; } }
   const COARSE = matchMedia("(max-width: 900px), (pointer: coarse)").matches;
-  let MVP = null, PROJ = null, VIEW = null, EYE = [0, 0, 1], W = 1, H = 1, DPR = 1, viewD = 3.9, Q = 1, RS = 1;   // Q: render scale, lowered by watchPerf(); RS = DPR * Q
+  let MVP = null, PROJ = null, VIEW = null, EYE = [0, 0, 1], W = 1, H = 1, DPR = 1, viewD = 3.9, Q = 1, RS = 1, KEEP = 1;   // KEEP: share of small points shown, fewer when zoomed out   // Q: render scale, lowered by watchPerf(); RS = DPR * Q
   function resize() {
     // phones: 1.5x is sharp enough and draws ~45% fewer pixels than 2x
     DPR = Math.min(devicePixelRatio || 1, COARSE ? 1.5 : 2); RS = DPR * Q; W = canvas.clientWidth; H = canvas.clientHeight;
@@ -294,7 +294,7 @@
       window._tsCoords.lo.textContent = Math.abs(lo).toFixed(4).padStart(8, "0") + "\u00b0 " + (lo >= 0 ? "E" : "W");
       if (window._tsCoords.al) window._tsCoords.al.textContent = altKm.toLocaleString("en-US") + " km";
     }
-    const asp = W / H; viewD = 1 + (cam.dist - 1) * (asp < 1 ? Math.min(2.9, 1.12 / asp) : 1);
+    const asp = W / H; viewD = 1 + (cam.dist - 1) * (asp < 1 ? Math.min(2.9, 1.12 / asp) : 1); KEEP = Math.max(0.35, Math.min(1, 1 - (cam.dist - 1.9) * 0.36));
     EYE = ll(cam.lon, cam.lat, viewD); PROJ = persp(34 * DEG, asp, 0.05, 40); VIEW = lookAt(EYE); MVP = mul(PROJ, VIEW);
   }
   // Keep it smooth: if the page runs below about 40 frames a second, draw at a lower resolution, one step at a time.
@@ -558,8 +558,8 @@
       L.roads.status("part", "global rush-hour flow model (local time) + live counters (Finland)");
     }
     if (w.cables) { M.cables = mesh(P_LINE, LINE, lineVerts(w.cables.map((c) => c.p), C.cable, 0.34), gl.LINES); }
-    if (w.dcs) { { const a = []; for (const d of w.dcs) { const p = ll(d[0], d[1]), c = ramp([[1, 0.2, 0.75], [1, 0.4, 0.95], [1, 0.75, 0.95], [0.75, 0.6, 1]], rnd()); a.push(p[0], p[1], p[2], c[0], c[1], c[2], 0.9, 1.4 + rnd() * 0.7, rnd()); } M.dcs = mesh(P_DC, POINT, a, gl.POINTS); } L.net.count(w.dcs.length);
-      for (const d of w.dcs) picks.push({ p: ll(d[0], d[1]), layer: "net", op: d[3] || "", kind: "Data centre", title: d[2] || d[3] || "Data centre", sub: d[3] || "OpenStreetMap" }); }
+    if (w.dcs) { { const a = []; for (const d of w.dcs) { const p = ll(d[0], d[1]), c = ramp([[1, 0.2, 0.75], [1, 0.4, 0.95], [1, 0.75, 0.95], [0.75, 0.6, 1]], rnd()); const sd = rnd(); d.sd = sd; a.push(p[0], p[1], p[2], c[0], c[1], c[2], 0.9, 1.4 + rnd() * 0.7, sd); } M.dcs = mesh(P_DC, POINT, a, gl.POINTS); } L.net.count(w.dcs.length);
+      for (const d of w.dcs) picks.push({ p: ll(d[0], d[1]), layer: "net", seed: d.sd, op: d[3] || "", kind: "Data centre", title: d[2] || d[3] || "Data centre", sub: d[3] || "OpenStreetMap" }); }
     if (w.dcs) { const g = new Map(); let top = null;                 // the densest 4-degree cluster of data centres, for the tour
       for (const d of w.dcs) { const k = Math.floor(d[0] / 4) + "," + Math.floor(d[1] / 4), c = g.get(k) || g.set(k, { n: 0, lon: 0, lat: 0 }).get(k); c.n++; c.lon += d[0]; c.lat += d[1]; if (!top || c.n > top.n) top = c; }
       if (top) S.dc = { n: top.n, lon: top.lon / top.n, lat: top.lat / top.n }; }
@@ -607,15 +607,15 @@
     if (w.power) {
       const a = []; let gw = 0;
       for (const [x, y, mw, f, name] of w.power) { const p = ll(x / 100, y / 100), c = FUEL[f][1], q = Math.min(1, Math.sqrt(mw / 6000)); gw += mw / 1000;
-        a.push(p[0], p[1], p[2], c[0], c[1], c[2], 0.5 + q * 0.5, 1.0 + q * 1.5, rnd());
-        picks.push({ p, layer: "power", fuel: f, kind: FUEL[f][0] + " power station", title: name || "Power station", sub: `${mw.toLocaleString("en-US")} MW` }); }
+        const sz = 1.0 + q * 1.5, sd = rnd(); a.push(p[0], p[1], p[2], c[0], c[1], c[2], 0.5 + q * 0.5, sz, sd);
+        picks.push({ p, layer: "power", fuel: f, seed: sd, big: sz > 2.0, kind: FUEL[f][0] + " power station", title: name || "Power station", sub: `${mw.toLocaleString("en-US")} MW` }); }
       M.power = mesh(P_POINT, POINT, a, gl.POINTS); L.power.count(w.power.length);
       L.power.status("static", `${Math.round(gw).toLocaleString("en-US")} GW mapped, coloured by fuel · WRI database`);
     }
     if (w.bases) { const a = [], n = [0, 0, 0, 0, 0];
       for (const [x, y, k, name] of w.bases) { const p = ll(x / 100, y / 100), c = MIL[k][1], big = k < 3; n[k]++;
-        a.push(p[0], p[1], p[2], c[0], c[1], c[2], big ? 0.9 : 0.6, big ? 1.5 + rnd() * 0.5 : 1.1 + rnd() * 0.3, rnd());
-        picks.push({ p, layer: "mil", mil: k, kind: MIL[k][0], title: name || "Name not mapped", sub: "OpenStreetMap" }); }
+        const sz = big ? 1.5 + rnd() * 0.5 : 1.1 + rnd() * 0.3, sd = rnd(); a.push(p[0], p[1], p[2], c[0], c[1], c[2], big ? 0.9 : 0.6, sz, sd);
+        picks.push({ p, layer: "mil", mil: k, seed: sd, big: sz > 1.45, kind: MIL[k][0], title: name || "Name not mapped", sub: "OpenStreetMap" }); }
       M.mil = mesh(P_POINT, POINT, a, gl.POINTS); L.mil.count(w.bases.length);
       L.mil.status("static", `${num(n[0])} bases, ${num(n[1])} airfields, ${num(n[2])} naval bases, ${num(n[3])} barracks, ${num(n[4])} ranges · as mapped in OpenStreetMap, weekly · not a complete list`);
     } else L.mil.status("off", "first data sync in progress, check back in a few minutes");
@@ -1649,7 +1649,7 @@
     if (PLANET !== "earth") return pickBody(mx, my, rad);
     let best = null, bd = rad * rad; const t = now(), rt = replay.on ? replayTime() : Infinity;
     const near = (p, layer) => { if (!L[layer].on || !facing(p)) return false; const s = project(p), d = (s[0] - mx) ** 2 + (s[1] - my) ** 2; if (d < bd) { bd = d; return true; } return false; };
-    for (const o of picks) if (!(o.time > rt) && near(o.p, o.layer)) best = o;
+    for (const o of picks) if (!(o.time > rt) && (o.seed == null || o.big || o.seed < (o.layer === "net" ? Math.max(0.55, KEEP) : KEEP)) && near(o.p, o.layer)) best = o;
     if (!replay.on) for (const [set, layer, kind] of [[iss, "space", "Space station · live"], [planes, "planes", "Aircraft · live"], [ships, "ships", "Ship · live"], [trains, "rail", "Train · live"]])
       for (const [key, m] of set.map) if (near(moverPos(m, t), layer)) best = { layer, kind: m.snap ? "Aircraft · a few minutes ago" : kind, title: m.title, sub: m.sub, info: m.info, pos: (t2) => { const x = set.map.get(key); return x ? moverPos(x, t2) : null; } };
     if (L.sats.on && SATS.length && !best) for (const sat of SATS) { const p = satNow(sat.el, t); if (dot(norm(p), EYE) < 1 / Math.hypot(p[0], p[1], p[2])) continue; const sc = project(p), d = (sc[0] - mx) ** 2 + (sc[1] - my) ** 2;
@@ -1803,20 +1803,24 @@
   const shortText = (t) => { const s = t.split(/(?<=[.!?])\s+/); let out = ""; for (const x of s) { if (out && (out + x).length > 330) break; out += (out ? " " : "") + x; } return out; };
   async function enrich(o) {
     const box = document.createElement("div"); box.className = "ic loading"; box.innerHTML = `<div class="ic-wait">Looking it up&hellip;</div>`; tip.appendChild(box); tip.classList.add("rich");
-    const d = await infoFor(o);
+    const d = (await infoFor(o)) || { photo: null, wiki: null, facts: [], links: [] };
     if (sel !== o) return;                                              // the visitor moved on meanwhile
-    if (!d || (!d.photo && !d.wiki && !d.facts.length)) { box.remove(); tip.classList.remove("rich"); return refit(); }
+    const rel = related(o); showRelated(o, rel);
     let h = "";
     if (d.photo) h += `<a class="ic-ph" href="${esc(d.photo.link)}" target="_blank" rel="noopener"><img src="${esc(d.photo.img)}" alt="${esc(d.photo.credit)}" loading="eager" decoding="async"></a>`
       + `<div class="ic-cr">${esc(d.photo.credit)} &middot; <a href="${esc(d.photo.link)}" target="_blank" rel="noopener">${esc(d.photo.site)}</a></div>`;
     if (d.facts.length) h += `<dl class="ic-fx">${d.facts.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>`;
+    if (rel.rows.length) h += `<div class="ic-nb"><div class="ic-nh">${esc(rel.head)}</div>${rel.rows.map((r, i) => r.o ? `<button type="button" class="ic-nr" data-i="${i}"><i style="background:${r.c}"></i>${esc(r.text)}</button>` : `<div class="ic-nr"><i style="background:${r.c}"></i>${esc(r.text)}</div>`).join("")}</div>`;
     if (d.wiki) h += `<p class="ic-tx">${esc(shortText(d.wiki.text))}</p>`;
     const ln = d.links.slice(); if (d.wiki && d.wiki.url) ln.push([`More on Wikipedia: ${RES(d.wiki.title)}`, d.wiki.url]);
-    if (ln.length) h += `<div class="ic-ln">${ln.map(([k, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(k)} &rarr;</a>`).join("")}</div>`;
+    h += `<div class="ic-ln">${ln.map(([k, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(k)} &rarr;</a>`).join("")}<button type="button" class="ic-sh">Share a link to this &rarr;</button></div>`;
     box.className = "ic"; box.innerHTML = h;
+    for (const b of box.querySelectorAll("button.ic-nr")) b.onclick = () => goTo(rel.rows[+b.dataset.i].o);
+    box.querySelector(".ic-sh").onclick = share;
     const img = box.querySelector("img"); if (img) { img.onload = refit; img.onerror = () => { img.closest("a").remove(); refit(); }; }
     refit();
   }
+
   let tipAt = null;
   function refit() { if (tipAt && !tip.classList.contains("card")) placeTip(tipAt[0], tipAt[1]); }
   // card: a sheet in the bottom dock with a close button (touch and small screens); otherwise a tooltip beside the point.
@@ -1837,10 +1841,11 @@
   }
   function select(o, mx, my, card) {
     sel = o || null;
-    if (!sel) { tip.style.display = "none"; tip.classList.remove("card"); selEl.style.display = "none"; return; }
+    if (!sel) { tip.style.display = "none"; tip.classList.remove("card"); selEl.style.display = "none"; if (REL) REL.for = null; return; }
     if (card && narrow()) { $("#panel").open = false; $("#board").hidden = true; }
     showTip(sel, mx, my, card);
-    if (PLANET === "earth" && ["planes", "ships", "space", "sats", "rail", "routes", "power", "mil", "net", "sky"].includes(sel.layer)) enrich(sel);
+    if (PLANET === "earth" && ["planes", "ships", "space", "sats", "rail", "routes", "power", "mil", "net", "sky", "quakes", "events"].includes(sel.layer)) enrich(sel);
+    else showRelated(sel, { lines: [] });
   }
   function tap(mx, my, type) { const touch = type !== "mouse"; select(pickAt(mx, my, touch ? 30 : 16), mx, my, touch || SMALL); }
   // The ring marks the selection, or the subject of the current tour stop, and follows it as things move.
@@ -1856,6 +1861,188 @@
     if (!s) { selEl.style.display = "none"; return; }
     selEl.style.display = "block"; selEl.style.transform = `translate(${s[0].toFixed(1)}px,${s[1].toFixed(1)}px)`;
     if (sel && !tip.classList.contains("card")) placeTip(s[0], s[1]);
+  }
+
+  /* ---------- connections: what a clicked thing touches ----------
+     An earthquake or storm lights up the cables, data centres, power stations, ships and airports near it; a data centre
+     the power stations that could feed it; a power station the data centres near it; an airport the aircraft around it;
+     a port the ships near it. Pulsing lines run out from the selection to each one, and the card lists them (click to go). */
+  var REL = { for: null, m: null };   // var: select() may run before this line during start-up
+  const kmTo = (a, b) => { const ra = Math.hypot(a[0], a[1], a[2]), rb = Math.hypot(b[0], b[1], b[2]); return Math.acos(Math.max(-1, Math.min(1, dot(a, b) / (ra * rb)))) * 6371; };
+  const hex3 = (c) => css(c);
+  function within(from, list, km, max) { const out = []; for (const x of list) { const d = kmTo(from, x.p); if (d <= km) out.push({ ...x, d }); } return out.sort((a, b) => a.d - b.d).slice(0, max); }
+  const ofLayer = (layer) => picks.filter((o) => o.layer === layer && !(o.layer === "ships" && o.info));
+  const movers = (set, layer) => { const t = now(), out = []; for (const [key, m] of set.map) out.push({ p: moverPos(m, t), o: moverPick(set, layer, key, m) }); return out; };
+  function related(o) {
+    const p = o.pos ? o.pos(now()) : o.p, rows = [], lines = []; let head = "Nearby";
+    if (!p || PLANET !== "earth" || o.layer === "sats" || o.layer === "space" || o.layer === "sky") return { rows, head };
+    const km = (d) => d < 10 ? `${d.toFixed(1)} km` : `${Math.round(d).toLocaleString("en-US")} km`;
+    const addSet = (label, list, color, km0, max, word) => {
+      const hits = within(p, list, km0, 400); if (!hits.length) return;
+      rows.push({ text: `${hits.length}${hits.length >= 400 ? "+" : ""} ${hits.length === 1 ? word[0] : word[1]} within ${km0.toLocaleString("en-US")} km`, c: hex3(color) });
+      for (const h of hits.slice(0, max)) { const generic = /^(Power station|Data centre|Name not mapped|Aircraft)$/.test(h.o.title);
+        rows.push({ text: `${h.o.layer === "power" ? h.o.kind : label}${generic ? "" : " · " + h.o.title} · ${km(h.d)}`, c: hex3(color), o: h.o }); lines.push([h.p, color]); }
+      for (const h of hits.slice(max, 40)) lines.push([h.p, color]);
+    };
+    const dcs = () => ofLayer("net").map((x) => ({ p: x.p, o: x })), pws = () => ofLayer("power").map((x) => ({ p: x.p, o: x }));
+    if (o.layer === "quakes" || o.layer === "events") {
+      head = "What it could touch";
+      const mag = +((/magnitude ([\d.]+)/.exec(o.kind || "") || [])[1] || 0), R = o.layer === "quakes" ? Math.round(Math.min(800, Math.max(25, 2.5 * 10 ** (0.33 * mag)))) : 300;   // a bigger quake reaches further
+      if (world && world.cables) {                                   // cables: the nearest point of each one within reach
+        const hits = [];
+        for (const c of world.cables) { let best = 1e9, bp = null; for (let i = 0; i + 1 < c.p.length; i += 2) { const q = ll(c.p[i] / 100, c.p[i + 1] / 100), d = kmTo(p, q); if (d < best) { best = d; bp = q; } } if (best <= R) hits.push({ d: best, p: bp, n: c.n }); }
+        hits.sort((a, b) => a.d - b.d);
+        if (hits.length) { rows.push({ text: `${hits.length} communication cable${hits.length === 1 ? "" : "s"} within ${R} km${hits[0].n ? `, nearest ${hits[0].n}` : ""} (${km(hits[0].d)})`, c: hex3(C.cable) }); for (const h of hits.slice(0, 40)) lines.push([h.p, C.cable]); }
+      }
+      addSet("Data centre", dcs(), C.dc, R, 3, ["data centre", "data centres"]);
+      addSet("Power station", pws(), [1, 0.85, 0.3], R, 3, ["power station", "power stations"]);
+      addSet("Airport", ofLayer("routes").map((x) => ({ p: x.p, o: x })), C.route, R, 2, ["airport", "airports"]);
+      addSet("Ship", movers(ships, "ships"), C.ship, R, 2, ["ship under way", "ships under way"]);
+    } else if (o.layer === "net") { head = "Power and neighbours";
+      addSet("Power station", pws(), [1, 0.85, 0.3], 100, 3, ["power station", "power stations"]);
+      addSet("Data centre", dcs().filter((x) => x.o !== o), C.dc, 25, 2, ["other data centre", "other data centres"]);
+    } else if (o.layer === "power") { head = "Data centres it could power";
+      addSet("Data centre", dcs(), C.dc, 100, 3, ["data centre", "data centres"]);
+    } else if (o.layer === "routes") { head = "In the air around it";
+      addSet("Aircraft", movers(planes, "planes"), C.air, 100, 3, ["aircraft", "aircraft"]);
+    } else if (o.layer === "ships" && !o.info) { head = "Ships near the port";
+      addSet("Ship", movers(ships, "ships"), C.ship, 60, 3, ["ship under way", "ships under way"]);
+    } else if (o.layer === "mil") { head = "Nearby";
+      addSet("Airport", ofLayer("routes").map((x) => ({ p: x.p, o: x })), C.route, 60, 2, ["airport", "airports"]);
+      addSet("Power station", pws(), [1, 0.85, 0.3], 40, 2, ["power station", "power stations"]);
+    }
+    return { rows, head, lines, from: p };
+  }
+  function showRelated(o, rel) {
+    REL.for = o; if (!rel.lines || !rel.lines.length) { if (REL.m) REL.m.count = 0; return; }
+    const a = [], from = norm(rel.from);
+    for (const [q, c] of rel.lines) {
+      const to = norm(q), w = Math.acos(Math.max(-1, Math.min(1, dot(from, to)))), n = Math.max(2, Math.ceil(w / (0.6 * DEG))), s = Math.max(Math.sin(w), 1e-6); let prev = null, d = 0;
+      for (let k = 0; k <= n; k++) { const f = k / n, A = Math.sin((1 - f) * w) / s, B = Math.sin(f * w) / s, h = 1 + Math.sin(Math.PI * f) * Math.min(0.03, w * 0.25);
+        const pt = w < 1e-6 ? from : [(A * from[0] + B * to[0]) * h, (A * from[1] + B * to[1]) * h, (A * from[2] + B * to[2]) * h];
+        if (prev) { a.push(...prev, c[0], c[1], c[2], 0.8, d); d += 0.05; a.push(...pt, c[0], c[1], c[2], 0.8, d); } prev = pt; }
+    }
+    if (REL.m) REL.m.set(a); else REL.m = mesh(P_LINE, LINE, a, gl.LINES, true);
+  }
+
+  /* ---------- the Seeker: find any flight, ship, satellite or place and fly to it ---------- */
+  const toLL = (p) => { const r = Math.hypot(p[0], p[1], p[2]); return [Math.atan2(p[0], p[2]) / DEG, Math.asin(p[1] / r) / DEG]; };
+  const setOn = (id, on) => { const l = L[id]; if (l && l.on !== on) { l.on = on; l.el.setAttribute("aria-pressed", on); } };
+  const MOVER_KIND = { planes: "Aircraft · live", ships: "Ship · live", space: "Space station · live", rail: "Train · live" };
+  function moverPick(set, layer, key, m) { return { layer, key, kind: m.snap ? "Aircraft · a few minutes ago" : MOVER_KIND[layer], title: m.title, sub: m.sub, info: m.info, pos: (t2) => { const x = set.map.get(key); return x ? moverPos(x, t2) : null; } }; }
+  function satPick(sat) { const p = satNow(sat.el, now()); return { layer: "sats", sat: true, el: sat.el, kind: "Satellite · live orbit", title: sat.name, sub: `${Math.round((Math.hypot(p[0], p[1], p[2]) - 1) * 6371).toLocaleString("en-US")} km up`, pos: (t2) => satNow(sat.el, t2) }; }
+  const fold = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+  function seek(q0) {
+    const q = fold(q0).trim(); if (q.length < 2) return [];
+    const out = [], sc = (s) => { s = fold(s); return !s ? 0 : s === q ? 3 : s.startsWith(q) ? 2 : s.includes(q) ? 1 : 0; };
+    const add = (score, rank, make) => { if (score) out.push({ s: score * 10 + rank, make }); };
+    for (const [key, m] of planes.map) { const i = m.info || {}; add(Math.max(sc(m.title), sc(i.reg), fold(i.hex) === q ? 3 : 0), 5, () => moverPick(planes, "planes", key, m)); }
+    for (const [key, m] of ships.map) { const i = m.info || {}; add(Math.max(sc(m.title.replace(/ \([A-Z]{2}\)$/, "")), String(i.imo) === q || String(i.mmsi) === q ? 3 : 0), 5, () => moverPick(ships, "ships", key, m)); }
+    for (const [key, m] of iss.map) add(Math.max(sc("ISS"), sc("International Space Station")), 6, () => moverPick(iss, "space", key, m));
+    for (const sat of SATS) add(sc(sat.name), 2, () => satPick(sat));
+    for (const o of picks) if (o.layer !== "pop" && !(o.time > Date.now())) add(Math.max(sc(o.title), o.layer === "routes" ? (fold((o.kind || "").split(" · ")[1]) === q ? 3 : 0) : 0), o.layer === "routes" ? 4 : 3, () => o);
+    for (const h of HUBS) add(sc(h[2]), 7, () => ({ city: true, title: h[2], kind: "City", lon: h[1], lat: h[0] }));
+    out.sort((a, b) => b.s - a.s);
+    const seen = new Set(), res = [];
+    for (const r of out) { const o = r.make(), k = o.layer + "|" + o.title; if (seen.has(k)) continue; seen.add(k); res.push(o); if (res.length >= 8) break; }
+    return res;
+  }
+  function goTo(o, quiet) {
+    if (!o) return;
+    if (replay.on) stopReplay(); stopTour(); closeMe();
+    if (o.city) { select(null); flyTo(o.lon, o.lat - (SMALL ? 4 : 0), 1.7); cam.idle = -45; return; }
+    if (o.layer && L[o.layer]) setOn(o.layer, true);
+    const p = o.pos ? o.pos(now()) : o.p; if (!p) return;
+    const [lon, lat] = toLL(p), r = Math.hypot(p[0], p[1], p[2]);
+    flyTo(lon, lat - (SMALL ? 3 : 0), o.layer === "sats" || o.layer === "space" ? Math.min(14, Math.max(2.4, r * 1.9)) : 1.55); cam.idle = -45;
+    select(null); setTimeout(() => select(o, 0, 0, narrow() || SMALL), quiet ? 0 : 900);
+  }
+  const seekBox = document.createElement("div"); seekBox.id = "seek"; seekBox.className = "glass"; seekBox.hidden = true;
+  seekBox.innerHTML = `<div class="sk-in"><span class="sk-g" aria-hidden="true">&#8981;</span><input type="search" placeholder="Flight, ship, satellite, airport, base, power station, city&hellip;" aria-label="Search the globe" autocomplete="off" spellcheck="false"><button type="button" class="sk-x" aria-label="Close search">&times;</button></div><ul class="sk-r" role="listbox"></ul><p class="sk-h">Try a flight number like BA117, a ship's name, Starlink, Heathrow, Ramstein or Tokyo. Press / to search any time.</p>`;
+  document.body.appendChild(seekBox);
+  const skIn = seekBox.querySelector("input"), skR = seekBox.querySelector(".sk-r"); let skRes = [], skI = 0, skT = 0;
+  function seekRender() {
+    skR.innerHTML = skRes.map((o, i) => `<li role="option" data-i="${i}" class="${i === skI ? "on" : ""}"><span class="k">${esc(o.kind || "")}</span><span class="t">${esc(o.title)}</span>${o.sub ? `<span class="s">${esc(o.sub)}</span>` : ""}</li>`).join("")
+      || (skIn.value.trim().length >= 2 ? `<li class="none">Nothing by that name on the globe right now.</li>` : "");
+    seekBox.querySelector(".sk-h").hidden = skIn.value.trim().length >= 2;
+  }
+  function openSeek() { seekBox.hidden = false; skIn.focus(); skIn.select(); }
+  function closeSeek() { seekBox.hidden = true; skIn.blur(); }
+  skIn.addEventListener("input", () => { clearTimeout(skT); skT = setTimeout(() => { skRes = seek(skIn.value); skI = 0; seekRender(); }, 120); });
+  skIn.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (skRes.length) { skI = (skI + (e.key === "ArrowDown" ? 1 : skRes.length - 1)) % skRes.length; seekRender(); } }
+    else if (e.key === "Enter") { e.preventDefault(); if (!skRes.length) { skRes = seek(skIn.value); skI = 0; } if (skRes[skI]) { goTo(skRes[skI]); closeSeek(); } }
+    else if (e.key === "Escape") closeSeek();
+  });
+  skR.addEventListener("click", (e) => { const li = e.target.closest("li[data-i]"); if (li) { goTo(skRes[+li.dataset.i]); closeSeek(); } });
+  seekBox.querySelector(".sk-x").onclick = closeSeek;
+  addEventListener("keydown", (e) => { const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement && document.activeElement.tagName) || (document.activeElement && document.activeElement.isContentEditable);
+    if (!typing && (e.key === "/" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k")) && !EMBED) { e.preventDefault(); openSeek(); } });
+  if ($("#acts") && !EMBED) { const b = document.createElement("button"); b.type = "button"; b.id = "skBtn"; b.innerHTML = "&#8981; Search"; b.onclick = () => (seekBox.hidden ? openSeek() : closeSeek()); $("#acts").prepend(b);
+    const fab = document.createElement("button"); fab.type = "button"; fab.id = "skFab"; fab.className = "glass"; fab.setAttribute("aria-label", "Search the globe"); fab.innerHTML = "&#8981;"; fab.onclick = openSeek; document.body.appendChild(fab); }   // phones: the header is folded, so a round button of its own
+
+  /* ---------- focus: one layer on its own, the rest back when you leave ---------- */
+  const BASE = new Set(["paint", "land"]); let focusSaved = null;
+  const focusBar = document.createElement("div"); focusBar.id = "focusBar"; focusBar.className = "glass"; focusBar.hidden = true; document.body.appendChild(focusBar);
+  function focusOn(id) {
+    if (!focusSaved) focusSaved = LAYERS.map((l) => [l.id, l.on]);
+    for (const l of LAYERS) setOn(l.id, l.id === id || BASE.has(l.id) && L[l.id].on);
+    focusBar.innerHTML = `<span>Only <b>${esc(L[id].name)}</b></span><button type="button">Show everything again</button>`; focusBar.hidden = false;
+    focusBar.querySelector("button").onclick = focusOff;
+  }
+  function focusOff() { if (focusSaved) for (const [id, on] of focusSaved) setOn(id, on); focusSaved = null; focusBar.hidden = true; }
+  for (const l of LAYERS) {
+    const row = l.el, wrap = document.createElement("div"); wrap.className = "lrow"; row.replaceWith(wrap); wrap.appendChild(row);
+    const f = document.createElement("button"); f.type = "button"; f.className = "solo"; f.title = `Show only ${l.name}`; f.setAttribute("aria-label", `Show only ${l.name}`); f.innerHTML = "&#9678;";
+    f.onclick = (e) => { e.stopPropagation(); focusSaved && LAYERS.every((x) => x.on === (x.id === l.id || BASE.has(x.id) && x.on)) ? focusOff() : focusOn(l.id); };
+    wrap.appendChild(f);
+  }
+
+  /* ---------- replay: the day's real air traffic from the server's history (a frame every 20 minutes) ---------- */
+  const HIST = { asked: false, ready: false, frames: [], i: -1, a: null, b: null, f: 0 };
+  function wantHistory() {
+    if (HIST.asked) return; HIST.asked = true;
+    getJson("/data/live/planes-24h.json?_=" + Math.floor(Date.now() / 600000)).then((j) => { HIST.frames = (j.frames || []).map((f) => ({ t: f.at * 1000, p: f.p, n: f.n })); HIST.ready = HIST.frames.length > 0; HIST.i = -1; }).catch(() => {});
+  }
+  function framePts(fr) {
+    const a = [], c = C.air;
+    for (let i = 0; i + 1 < fr.p.length; i += 2) { const q = ll(fr.p[i] / 10, fr.p[i + 1] / 10); a.push(q[0] * 1.004, q[1] * 1.004, q[2] * 1.004, c[0], c[1], c[2], 0.85, 1.5, ((i * 0.618) % 1)); }
+    return a;
+  }
+  function stepHistory(T) {
+    if (!HIST.ready) return null;
+    const F = HIST.frames; if (T < F[0].t - 1200000) return { before: true };
+    let i = F.length - 1; while (i > 0 && F[i].t > T) i--;
+    const j = Math.min(F.length - 1, i + 1), f = j === i ? 0 : Math.max(0, Math.min(1, (T - F[i].t) / (F[j].t - F[i].t)));
+    if (HIST.i !== i) { HIST.i = i; const A = framePts(F[i]), B = framePts(F[j]);
+      if (HIST.a) { HIST.a.set(A); HIST.b.set(B); } else { HIST.a = mesh(P_POINT, POINT, A, gl.POINTS, true); HIST.b = mesh(P_POINT, POINT, B, gl.POINTS, true); } }
+    HIST.f = f; return { n: Math.round(F[i].n * (1 - f) + F[j].n * f) };
+  }
+  function drawHistory(t) { if (!HIST.a || HIST.i < 0) return; drawPoints(HIST.a, t, { twinkle: 0.1, alpha: 1 - HIST.f }); drawPoints(HIST.b, t, { twinkle: 0.1, alpha: HIST.f }); }
+
+  /* ---------- a shared link can open on one thing, its card showing (&sel=) ---------- */
+  function selCode(o) {
+    if (!o) return "";
+    if (o.layer === "planes" && o.info && o.info.hex) return "a:" + o.info.hex;
+    if (o.layer === "ships" && o.info && o.info.mmsi) return "s:" + o.info.mmsi;
+    if (o.layer === "space") return "iss";
+    if (o.layer === "sats") return "o:" + o.title;
+    if (o.p && o.layer && o.title) return "k:" + o.layer + ":" + o.title;
+    return "";
+  }
+  function findSel(code) {
+    const [k, ...rest] = code.split(":"), v = rest.join(":");
+    if (k === "a") { for (const [key, m] of planes.map) if (m.info && m.info.hex === v) return moverPick(planes, "planes", key, m); }
+    else if (k === "s") { for (const [key, m] of ships.map) if (m.info && String(m.info.mmsi) === v) return moverPick(ships, "ships", key, m); }
+    else if (k === "iss") { for (const [key, m] of iss.map) return moverPick(iss, "space", key, m); }
+    else if (k === "o") { const s = SATS.find((x) => x.name === v); if (s) return satPick(s); }
+    else if (k === "k") { const i = v.indexOf(":"), layer = v.slice(0, i), title = v.slice(i + 1); return picks.find((o) => o.layer === layer && o.title === title) || null; }
+    return null;
+  }
+  if (QS.get("sel") && !EMBED) {
+    const code = QS.get("sel"); let tries = 0;
+    const look = () => { const o = findSel(code); if (o) return goTo(o); if (++tries < 40) setTimeout(look, 1500); };
+    setTimeout(look, 1800);
   }
 
   /* ---------- the headline number: one live figure at a time, under the clock ---------- */
@@ -2020,6 +2207,8 @@
   function startReplay() {
     stopTour(); closeMe(); select(null);
     Object.assign(replay, { on: true, f: 0, play: true, base: Date.now(), hold: 0 });
+    if (L.planes.on) wantHistory();
+    const rn = $("#rp .rn"); if (rn) rn.textContent = "Replaying day and night, earthquakes, satellite orbits and the day's air traffic (the positions your server recorded, a frame every 20 minutes). Ships, trains, wind, the sea and weather are live-only, so they are hidden until you return to live.";
     $("#rp").hidden = false; $("#board").hidden = true; if (narrow()) $("#panel").open = false; $("#rpPlay").textContent = "❚❚"; $("#rpBtn").textContent = "■ Live";
   }
   function stopReplay() { if (!replay.on) return; replay.on = false; $("#rp").hidden = true; $("#rpBtn").textContent = "↺ Replay 24 h"; SUN = sunDir(); buildQuakes(null); }
@@ -2027,22 +2216,23 @@
     if (!replay.on) return;
     if (replay.play && !replay.scrub) { replay.f = Math.min(1, replay.f + dt / 28); if (replay.f >= 1 && (replay.hold += dt) > 2.5) return stopReplay(); }
     const T = replayTime(); SUN = sunDir(new Date(T));
+    const hs = L.planes.on ? stepHistory(T) : null;
     if (frame % 5 === 0) { const n = buildQuakes(T);
-      $("#rpTime").textContent = new Date(T).toUTCString().slice(5, 22) + " UTC"; $("#rpN").textContent = L.quakes.on ? `${num(n)} earthquake${n === 1 ? "" : "s"} so far` : "";
+      $("#rpTime").textContent = new Date(T).toUTCString().slice(5, 22) + " UTC"; $("#rpN").textContent = [L.quakes.on ? `${num(n)} earthquake${n === 1 ? "" : "s"} so far` : "", hs ? (hs.before ? "aircraft: recording started later" : `${num(hs.n)} aircraft`) : ""].filter(Boolean).join(" · ");
       if (!replay.scrub) $("#rpRange").value = Math.round(replay.f * 1000); }
   }
 
   /* ---------- share: a link that opens on this exact view (place, zoom and which layers are on) ---------- */
   function shareUrl() {
     const off = LAYERS.filter((l) => !l.on && !l.off).map((l) => l.id), on = LAYERS.filter((l) => l.on && l.off).map((l) => l.id);
-    return location.origin + location.pathname + `?at=${wrapLon(cam.lon).toFixed(1)},${cam.lat.toFixed(1)},${cam.dist.toFixed(2)}` + (off.length ? "&off=" + off.join(",") : "") + (on.length ? "&on=" + on.join(",") : "") + (PLANET !== "earth" ? "&planet=" + PLANET : "");
+    return location.origin + location.pathname + `?at=${wrapLon(cam.lon).toFixed(1)},${cam.lat.toFixed(1)},${cam.dist.toFixed(2)}` + (off.length ? "&off=" + off.join(",") : "") + (on.length ? "&on=" + on.join(",") : "") + (PLANET !== "earth" ? "&planet=" + PLANET : "") + (sel && selCode(sel) ? "&sel=" + encodeURIComponent(selCode(sel)) : "");
   }
   let toastT = 0;
   function toast(text) { const e = $("#toast"); e.textContent = text; e.classList.add("in"); clearTimeout(toastT); toastT = setTimeout(() => e.classList.remove("in"), 3200); }
   async function share() {
     const url = shareUrl();
-    if (navigator.share) { try { await navigator.share({ title: "World Pulse", text: "A live 3D map of the networks that run the planet", url }); return; } catch (e) { if (e && e.name === "AbortError") return; } }
-    try { await navigator.clipboard.writeText(url); toast("Link to this view copied"); } catch (e) { history.replaceState(null, "", url); toast("The link to this view is now in the address bar"); }
+    if (navigator.share) { try { await navigator.share({ title: sel ? `${sel.title} on World Pulse` : "World Pulse", text: sel ? `${sel.kind}: ${sel.title}, live on a 3D map of the networks that run the planet` : "A live 3D map of the networks that run the planet", url }); return; } catch (e) { if (e && e.name === "AbortError") return; } }
+    try { await navigator.clipboard.writeText(url); toast(sel ? `Link to ${sel.title} copied` : "Link to this view copied"); } catch (e) { history.replaceState(null, "", url); toast("The link to this view is now in the address bar"); }
   }
 
   if ($("#tourBtn")) {
@@ -2070,18 +2260,21 @@
     if (u.uTime) gl.uniform1f(u.uTime, t);
     if (u.uNow) gl.uniform1f(u.uNow, t);
     if (u.uAlpha) gl.uniform1f(u.uAlpha, 1);
+    if (u.uKeep) gl.uniform1f(u.uKeep, 1);
+    if (u.uBig) gl.uniform1f(u.uBig, 99);
     if (u.uPx) gl.uniform1f(u.uPx, RS * Math.max(0.85, Math.min(2.4, 3.2 / viewD)) * (H < 420 ? 0.8 : 1));
     return u;
   }
   function drawPoints(m, t, o = {}) {
     if (!m || !m.count) return; const u = use(P_POINT, t);
+    if (o.keep != null) gl.uniform1f(u.uKeep, o.keep); if (o.big != null) gl.uniform1f(u.uBig, o.big);
     gl.uniform1f(u.uLift, o.lift || 0); gl.uniform1f(u.uReveal, o.reveal ?? 1); gl.uniform1f(u.uSunMix, o.sun || 0); gl.uniform1f(u.uTwinkle, o.twinkle ?? 0.25); gl.uniform1f(u.uWave, o.wave || 0); gl.uniform1f(u.uAlpha, o.alpha ?? 1); gl.uniform3fv(u.uSun, SUN);
     gl.bindVertexArray(m.vao); gl.drawArrays(gl.POINTS, 0, m.count);
   }
   const STILL = matchMedia("(prefers-reduced-motion: reduce)");
   function drawDcs(t) {
     if (!M.dcs || !M.dcs.count) return; const u = use(P_DC, t);
-    gl.uniform1f(u.uLift, 0.0022); gl.uniform1f(u.uMotion, STILL.matches ? 0 : 1);
+    gl.uniform1f(u.uLift, 0.0022); gl.uniform1f(u.uMotion, STILL.matches ? 0 : 1); gl.uniform1f(u.uKeep, Math.max(0.55, KEEP));
     gl.bindVertexArray(M.dcs.vao); gl.drawArrays(gl.POINTS, 0, M.dcs.count);
   }
   function drawLines(m, t, o = {}) {
@@ -2150,10 +2343,12 @@
     if (L.wind.on && live) { drawLines(M.wind, t, { pulse: 1, freq: 1, speed: 0.4, hot: [1, 1, 1] }); drawLines(M.jet, t, { pulse: 1.1, freq: 1, speed: 0.55, hot: [1, 1, 0.9] }); }
     if (L.clouds.on && live) drawPoints(M.clouds, t, { sun: 1, twinkle: 0.35 });
     if (L.rain.on && live) drawOther(M.rain, P_RAIN, t);
-    if (L.power.on) drawPoints(M.power, t, { lift: 0.002, twinkle: 0.45 });
-    if (L.mil.on) drawPoints(M.mil, t, { lift: 0.0024, twinkle: 0.4 });
+    if (L.power.on) drawPoints(M.power, t, { lift: 0.002, twinkle: 0.45, keep: KEEP, big: 2.0 });
+    if (L.mil.on) drawPoints(M.mil, t, { lift: 0.0024, twinkle: 0.4, keep: KEEP, big: 1.45 });
     if (L.quakes.on) drawPoints(M.quakes, t, { lift: 0.003, twinkle: 0.95 });
     if (L.events.on) drawPoints(M.eonet, t, { lift: 0.004, twinkle: 0.8 });
+    if (!live && L.planes.on) drawHistory(t);                        // the day's recorded air traffic, during the replay
+    if (REL.m && REL.m.count && REL.for && REL.for === sel) drawLines(REL.m, t, { lift: 0.003, pulse: 1.6, freq: 2.2, speed: 0.9, hot: [1, 1, 1] });
     if (L.aurora.on && live) drawPoints(M.aurora, t, { twinkle: 0.95 });
     if (L.sats.on && M.sats) { const u = use(P_SAT, t), rt = live ? Date.now() : replayTime(); if (!live) gl.uniform1f(u.uNow, t + (rt - Date.now()) / 1000); gl.uniform1f(u.uGmst, gmst(rt)); gl.bindVertexArray(M.sats.vao); gl.drawArrays(gl.POINTS, 0, M.sats.count); }
     if (L.space.on && live) {

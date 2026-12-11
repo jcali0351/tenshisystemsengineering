@@ -64,7 +64,8 @@ account alone. Restore CMS data from a backup into `/srv/tenshi/data` before sta
 
 `/etc/cron.d/tenshi-planes` runs `tools/server/globe_planes.py` every four minutes as the `tenshi` user. It asks
 adsb.lol for the aircraft around about 85 busy airspaces and ocean crossings (gently, one request at a time) and writes
-`data/live/planes.json` beside the site, which the homepage globe reads. The folder is in `.gitignore`, so deploys leave
+`data/live/planes.json` beside the site, which the homepage globe reads, plus `data/live/planes-24h.json` (a frame
+every 20 minutes for the last day) for the globe's Replay. The folder is in `.gitignore`, so deploys leave
 it alone. Its output goes to the system log: `journalctl -t tenshi-planes -n 20`. The GitHub Actions copy
 (`.github/workflows/globe-live.yml`) is only the fallback now.
 

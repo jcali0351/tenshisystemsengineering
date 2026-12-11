@@ -149,6 +149,40 @@
   .ic-ln { margin-top:8px; display:flex; flex-direction:column; gap:3px; font-size:11.5px; font-weight:700; }
   @media (max-width:760px) { #tip.card.rich .ic-ph { aspect-ratio:16/9; } }
   @media (prefers-reduced-motion: reduce) { .ic-wait { animation:none; } }
+  /* connections in a card: what the clicked thing touches */
+  .ic-nb { margin-top:10px; padding-top:8px; border-top:1px solid var(--line); display:flex; flex-direction:column; gap:2px; }
+  .ic-nh { font-size:9.5px; letter-spacing:.12em; text-transform:uppercase; color:var(--pink); margin-bottom:2px; }
+  .ic-nr { display:flex; align-items:center; gap:7px; text-align:left; font:inherit; font-size:11.5px; color:var(--ink); background:none; border:0; padding:2px 0; }
+  button.ic-nr { cursor:pointer; color:#d9f7ff; } button.ic-nr:hover { color:#fff; text-decoration:underline; }
+  .ic-nr i { flex:none; width:7px; height:7px; border-radius:50%; box-shadow:0 0 6px currentColor; }
+  .ic-sh { align-self:flex-start; background:none; border:0; padding:0; font:inherit; font-weight:700; color:var(--cyan); cursor:pointer; }
+  .ic-sh:hover { text-decoration:underline; }
+  /* the Seeker: search the globe */
+  #seek { position:fixed; top:14px; left:50%; transform:translateX(-50%); z-index:45; width:min(520px, calc(100vw - 24px)); padding:8px; background:rgba(10,6,24,.92); }
+  .sk-in { display:flex; align-items:center; gap:8px; }
+  .sk-g { color:var(--cyan); font-size:18px; padding-left:6px; }
+  #seek input { flex:1; min-width:0; background:rgba(255,255,255,.06); border:1px solid var(--line); border-radius:8px; color:var(--ink); font:inherit; font-size:15px; padding:9px 11px; outline:none; }
+  #seek input:focus { border-color:rgba(94,234,212,.6); box-shadow:0 0 0 3px rgba(94,234,212,.15); }
+  .sk-x { width:38px; height:38px; background:none; border:0; color:var(--ink); font-size:22px; cursor:pointer; }
+  .sk-r { list-style:none; margin:6px 0 0; padding:0; max-height:min(60vh,430px); overflow-y:auto; }
+  .sk-r li { display:grid; grid-template-columns:1fr; padding:7px 10px; border-radius:8px; cursor:pointer; }
+  .sk-r li.on, .sk-r li:hover { background:rgba(167,139,250,.16); }
+  .sk-r li.none { cursor:default; color:var(--mute); }
+  .sk-r .k { font-size:9.5px; letter-spacing:.08em; text-transform:uppercase; color:var(--pink); }
+  .sk-r .t { font-weight:700; font-size:13.5px; }
+  .sk-r .s { font-size:11.5px; color:var(--mute); }
+  .sk-h { margin:6px 8px 4px; font-size:11.5px; color:var(--mute); }
+  /* focus: one layer on its own */
+  .lrow { position:relative; }
+  .lrow .solo { position:absolute; right:8px; bottom:5px; width:24px; height:24px; border-radius:6px; border:1px solid transparent; background:none; color:var(--mute); font-size:13px; line-height:1; cursor:pointer; opacity:.55; }
+  .lrow .solo:hover, .lrow .solo:focus-visible { opacity:1; color:#fff; border-color:var(--line); background:rgba(167,139,250,.15); }
+  .lrow .layer .st { padding-right:24px; }
+  #focusBar { position:fixed; top:14px; left:50%; transform:translateX(-50%); z-index:28; display:flex; align-items:center; gap:12px; padding:7px 8px 7px 14px; font-size:12px; background:rgba(10,6,24,.9); white-space:nowrap; }
+  #focusBar button { border:1px solid var(--line); border-radius:99px; background:rgba(94,234,212,.14); color:var(--ink); font:inherit; font-size:11px; font-weight:700; padding:5px 11px; cursor:pointer; }
+  @media (max-width:760px) { #focusBar { top:auto; bottom:96px; } }
+  #skFab { display:none; position:fixed; right:12px; bottom:140px; z-index:26; width:46px; height:46px; border-radius:50%; color:var(--cyan); font-size:22px; line-height:1; cursor:pointer; background:rgba(10,6,24,.85); box-shadow:0 0 16px rgba(94,234,212,.3); }
+  @media (max-width:900px), (pointer:coarse) { #skFab { display:block; } }
+  body.away #skFab, body.embed #skFab { display:none; }
   #me, #rp { padding:11px 14px 12px; }
   #me[hidden], #rp[hidden] { display:none; }
   .mk { font-size:9.5px; letter-spacing:.06em; text-transform:uppercase; color:var(--pink); padding-right:40px; }
@@ -952,7 +986,7 @@
 <section id="board" class="glass" hidden aria-label="Markets today"></section>
 <div id="ticker"><button id="boardBtn" class="tag" type="button" hidden><span class="dot delay"></span>Markets &#9652;</button><button id="surfBtn" class="tag" type="button" hidden>Surf report &#9652;</button><div id="tape" class="mono"></div></div>
 <div id="msg"></div>
-<script src="viz/world-pulse.js?v=20261211dcbeat"></script>
+<script src="viz/world-pulse.js?v=20261211next"></script>
 
 <script>
 (function () {
