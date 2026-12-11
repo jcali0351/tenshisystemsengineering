@@ -1675,12 +1675,19 @@
 (function () {
   var br = document.getElementById("brand"), btn = document.getElementById("tsBrandTog");
   if (!br || !btn) return;
-  btn.addEventListener("click", function () {
-    var c = br.classList.toggle("collapsed");
+  function set(c) {
+    br.classList.toggle("collapsed", c);
     btn.innerHTML = c ? "+ EXPAND" : "&ndash; MIN";
     btn.setAttribute("aria-expanded", String(!c));
     btn.setAttribute("aria-label", c ? "Expand main menu" : "Minimize main menu");
-  });
+  }
+  btn.addEventListener("click", function () { set(!br.classList.contains("collapsed")); });
+  // phones and tablets open with every panel closed (the contact console does the same below 900 px): the main panel
+  // minimised here, and Layers & key closed
+  if (window.innerWidth < 900) {
+    set(true);
+    var layers = document.getElementById("panel"); if (layers) layers.open = false;
+  }
 })();
 </script>
 <!-- === TS-WIN3-FLY-SFX === -->
