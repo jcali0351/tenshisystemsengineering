@@ -2436,6 +2436,144 @@
 
   let SUN = sunDir(), last = now(), frame = 0, coverSkip = 0;
   gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.clearColor(0.02, 0.012, 0.05, 1);
+  /* ---------- "What if": a hypothetical US–Russia nuclear exchange, drawn for illustration ----------
+     Behind the ☢ button, after a notice. Russia launches its land-based missiles and submarine missiles at US missile
+     fields, bomber and submarine bases, command centres and cities; US ground-based interceptors (Fort Greely, Alaska
+     and Vandenberg, California) stop a handful in space; the US launches on warning at Russia's. Detonations flash, blast
+     rings spread and fallout drifts east on the prevailing westerlies. Sites are public, approximate locations; timings
+     are compressed (about 30 minutes of flight in 15 seconds); the plumes are illustrative, not a fallout model. The other
+     layers are put away meanwhile and come back after. Sober captions; the last one points to Princeton's "Plan A". */
+  const RU_LAUNCH = [[35.75, 54.03], [45.6, 51.67], [40.56, 56.87], [47.92, 56.62], [59.85, 50.8], [89.83, 55.32], [83.0, 55.3], [104.3, 52.35], [83.75, 53.36], [72.0, 54.9]];
+  const RU_SUBS = [[38, 74.5], [152, 53], [10, 72], [178, 48]];
+  const US_TARGETS = [[-101.36, 48.42, "Minot AFB, ND"], [-101.0, 47.9, "Minuteman field, ND"], [-111.18, 47.5, "Malmstrom AFB, MT"], [-110.3, 47.2, "Minuteman field, MT"], [-104.86, 41.15, "F.E. Warren AFB, WY"],
+    [-104.0, 41.5, "Minuteman field, WY"], [-93.55, 38.73, "Whiteman AFB, MO"], [-93.66, 32.5, "Barksdale AFB, LA"], [-95.91, 41.12, "Offutt AFB, NE"], [-104.85, 38.74, "Cheyenne Mountain, CO"], [-81.53, 30.8, "Kings Bay, GA"],
+    [-122.72, 47.73, "Naval Base Kitsap-Bangor, WA"], [-77.04, 38.9, "Washington, DC"], [-74.0, 40.71, "New York"], [-118.24, 34.05, "Los Angeles"], [-87.63, 41.88, "Chicago"], [-95.37, 29.76, "Houston"], [-76.29, 36.85, "Norfolk, VA"],
+    [-117.16, 32.72, "San Diego"], [-122.42, 37.77, "San Francisco"], [-71.06, 42.36, "Boston"], [-84.39, 33.75, "Atlanta"], [-80.19, 25.76, "Miami"], [-122.33, 47.61, "Seattle"], [-112.07, 33.45, "Phoenix"], [-96.8, 32.78, "Dallas"],
+    [-75.16, 39.95, "Philadelphia"], [-83.05, 42.33, "Detroit"], [-104.99, 39.74, "Denver"], [-157.95, 21.35, "Pearl Harbor, HI"]];
+  const US_LAUNCH = [[-101.2, 48.1], [-110.8, 47.4], [-104.4, 41.3]];
+  const US_SUBS = [[-30, 55], [-155, 45], [-15, 64], [170, 40]];
+  const RU_TARGETS = [[37.62, 55.76, "Moscow"], [30.32, 59.94, "St Petersburg"], [35.75, 54.03, "Kozelsk missile field"], [45.6, 51.67, "Tatishchevo missile field"], [40.56, 56.87, "Teykovo missile base"],
+    [47.92, 56.62, "Yoshkar-Ola missile base"], [59.85, 50.8, "Dombarovsky missile field"], [89.83, 55.32, "Uzhur missile field"], [83.0, 55.3, "Novosibirsk"], [104.3, 52.35, "Irkutsk"], [83.75, 53.36, "Barnaul missile base"],
+    [46.2, 51.48, "Engels bomber base"], [33.42, 69.07, "Severomorsk naval base"], [131.9, 43.12, "Vladivostok"], [158.4, 52.93, "Vilyuchinsk submarine base"], [60.6, 56.84, "Yekaterinburg"], [49.11, 55.79, "Kazan"],
+    [44.0, 56.33, "Nizhny Novgorod"], [39.72, 47.23, "Rostov-on-Don"], [73.37, 54.99, "Omsk"], [61.4, 55.16, "Chelyabinsk"], [50.1, 53.2, "Samara"], [39.2, 51.66, "Voronezh"], [44.5, 48.71, "Volgograd"]];
+  const INTERCEPTORS = [[-145.7, 63.95, "Fort Greely, Alaska"], [-120.57, 34.74, "Vandenberg, California"]];
+  const SCN = { on: false, t0: 0, ms: [], ints: [], booms: [], lm: null, saved: null, step: -1, flashed: {} };
+  const rndS = (i) => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };      // repeatable "random"
+  function arcPos(A, B, f, h) { const w = Math.acos(Math.max(-1, Math.min(1, dot(A, B)))), s = Math.max(Math.sin(w), 1e-6), a = Math.sin((1 - f) * w) / s, b = Math.sin(f * w) / s, r = 1 + h * Math.sin(Math.PI * f);
+    return [(a * A[0] + b * B[0]) * r, (a * A[1] + b * B[1]) * r, (a * A[2] + b * B[2]) * r]; }
+  function planScenario() {
+    const ms = [], ints = [];
+    // Russia: every target gets warheads from the nearest-feeling site; coastal and command targets also from submarines
+    US_TARGETS.forEach((tg, i) => { const n = i < 12 ? 2 : 1;
+      for (let k = 0; k < n; k++) { const sub = (i === 10 || i === 11 || i === 12 || i === 17 || i === 29) && k === 0, from = sub ? RU_SUBS[i % RU_SUBS.length] : RU_LAUNCH[(i * 3 + k * 5) % RU_LAUNCH.length];
+        ms.push({ side: "ru", from, to: tg, t0: sub ? 4 + rndS(i + k) * 1.5 : 2.5 + rndS(i * 7 + k) * 4, dur: sub ? 10 : 15, h: sub ? 0.12 : 0.24, name: tg[2], jit: [rndS(i * 3 + k) - 0.5, rndS(i * 5 + k) - 0.5] }); } });
+    // missile defence: interceptors meet a handful of the incoming warheads in space
+    const victims = ms.filter((m) => m.side === "ru" && m.dur === 15).filter((_, i) => i % 9 === 2).slice(0, 5);
+    victims.forEach((m, i) => { const site = INTERCEPTORS[i % 2], fI = 0.62, tI = m.t0 + m.dur * fI; m.killed = tI; m.killF = fI;
+      ints.push({ site, m, tI, t0: tI - 4, P: arcPos(ll(m.from[0], m.from[1]), ll(m.to[0] + m.jit[0] * 0.3, m.to[1] + m.jit[1] * 0.3), fI, m.h) }); });
+    // the US launches on warning
+    RU_TARGETS.forEach((tg, i) => { const n = i < 2 ? 3 : i < 11 ? 2 : 1;
+      for (let k = 0; k < n; k++) { const sub = k === 1 && i % 2 === 0, from = sub ? US_SUBS[(i + k) % US_SUBS.length] : US_LAUNCH[(i + k) % US_LAUNCH.length];
+        ms.push({ side: "us", from, to: tg, t0: 8 + rndS(i * 11 + k) * 4, dur: sub ? 11 : 15, h: sub ? 0.13 : 0.24, name: tg[2], jit: [rndS(i * 13 + k) - 0.5, rndS(i * 17 + k) - 0.5] }); } });
+    for (const m of ms) { m.A = ll(m.from[0], m.from[1]); m.B = ll(m.to[0] + m.jit[0] * 0.3, m.to[1] + m.jit[1] * 0.3); m.tE = m.t0 + m.dur; }
+    SCN.ms = ms; SCN.ints = ints;
+  }
+  const STEPS = [
+    [0, "Hypothetical scenario · T+0 min", "Launch detected", "Russia launches its land-based missiles from fields across the country, and submarines in the Arctic and the Pacific fire theirs. Flight time to the United States: about 30 minutes; from submarines, 10 to 15."],
+    [5, "Early warning · T+2 min", "The clock starts", "Satellites see the rocket plumes and radars track the warheads. The President has only minutes to decide."],
+    [8, "Launch on warning · T+8 min", "The United States answers", "Minuteman III missiles leave their silos in North Dakota, Montana and Wyoming, and Trident submarines fire from the Atlantic and the Pacific before the incoming warheads arrive."],
+    [11.5, "Missile defence · T+20 min", "A few are stopped in space", "Interceptors from Fort Greely, Alaska and Vandenberg, California destroy a handful of warheads mid-flight. There are only 44 of them: built for a small attack, not this."],
+    [14, "First detonations · T+25 min", "Submarine warheads arrive first", "Shorter flights from submarines strike command centres and bases near the coasts."],
+    [18, "Counterforce · T+30 min", "Missile fields and bases are hit", "Warheads fall on silos, bomber and submarine bases and command centres, and on cities. Ground bursts over hardened silos throw up the most fallout."],
+    [24, "Russia is hit · T+38 min", "The US warheads arrive", "Missile fields across Russia, its bomber and submarine bases, and Moscow, St Petersburg and other cities."],
+    [31, "Fallout · the hours and days after", "Radioactive dust drifts downwind", "Plumes spread for hundreds of kilometres on the winds. These follow the prevailing westerlies and are illustrative, not a fallout model."],
+    [45, "The aftermath", "Why this must never happen", "Princeton University's \"Plan A\" study (2019) estimated more than 90 million people killed or injured in the first hours of a US–Russia nuclear war, before fires, fallout, famine and the long cold that would follow. That is what arms control, hotlines and de-escalation are for."]];
+  const scnBox = document.createElement("section"); scnBox.id = "scen"; scnBox.className = "glass"; scnBox.hidden = true; $("#dock").appendChild(scnBox);
+  const flashEl = document.createElement("div"); flashEl.id = "nflash"; document.body.appendChild(flashEl);
+  function scenarioNotice() {
+    if (SCN.on) return stopScenario(); stopTour(); stopFollow(); hideBrief(); select(null); if (replay.on) stopReplay(); if (PLANET !== "earth") setPlanet("earth");
+    scnBox.innerHTML = `<div class="mk">Hypothetical scenario</div><div class="st">A nuclear war between the US and Russia</div><p>An illustration, not a prediction: targets are public, approximate locations, the timeline is squeezed into a minute, and the fallout is drawn, not modelled. It shows missiles striking cities and the people in them.</p><div class="sb"><button type="button" class="go">Show it</button><button type="button" class="no">Not now</button></div>`;
+    scnBox.hidden = false; if (narrow()) $("#panel").open = false;
+    scnBox.querySelector(".go").onclick = startScenario; scnBox.querySelector(".no").onclick = () => { scnBox.hidden = true; };
+  }
+  function startScenario() {
+    planScenario(); SCN.on = true; SCN.t0 = now(); SCN.step = -1; SCN.ci = 0; SCN.flashed = {}; SCN.booms = [];
+    SCN.saved = LAYERS.map((l) => [l.id, l.on]); for (const l of LAYERS) setOn(l.id, l.id === "paint");
+    flyTo(-40, 74, 4.4); cam.idle = -9999; $("#scnBtn").textContent = "■ Stop scenario";
+  }
+  function stopScenario() {
+    if (!SCN.on) { scnBox.hidden = true; return; } SCN.on = false; scnBox.hidden = true; if (SCN.lm) SCN.lm.count = 0; if (M.scen) M.scen.count = 0;
+    if (SCN.saved) for (const [id, on] of SCN.saved) setOn(id, on); SCN.saved = null; cam.idle = 0; for (const e of scnTags) e.el.style.display = "none"; $("#scnBtn").textContent = "☢ What if";
+  }
+  function scnCaption(i) {
+    const [, k, title, text] = STEPS[i], last = i === STEPS.length - 1;
+    scnBox.innerHTML = `<div class="mk">${esc(k)}</div><button class="cx" type="button" aria-label="Stop">&times;</button><div class="st">${esc(title)}</div><p>${esc(text)}</p>`
+      + (last ? `<div class="sb"><a href="https://www.armscontrol.org/act/2020-07/features/plan-how-nuclear-war-could-progress" target="_blank" rel="noopener">About Plan A &rarr;</a><button type="button" class="no">Back to the live globe</button></div>` : `<div class="sp"><i></i></div>`);
+    scnBox.hidden = false; scnBox.querySelector(".cx").onclick = stopScenario; const b = scnBox.querySelector(".no"); if (b) b.onclick = stopScenario;
+  }
+  const scnTags = [];
+  function scnTag(name, p, born, side) { let e = scnTags.find((x) => x.free); if (!e) { const el = document.createElement("div"); el.className = "lab scnlab"; $("#labels").appendChild(el); e = { el }; scnTags.push(e); }
+    Object.assign(e, { free: false, p, born, side, name }); e.el.textContent = name; e.el.dataset.side = side; }
+  function updateScenario() {
+    if (!SCN.on) return;
+    const T = now() - SCN.t0;
+    let i = SCN.step; while (i + 1 < STEPS.length && T >= STEPS[i + 1][0]) i++;
+    if (i !== SCN.step) { SCN.step = i; scnCaption(i); }
+    const bar = scnBox.querySelector(".sp i"); if (bar) { const a = STEPS[i][0], b = i + 1 < STEPS.length ? STEPS[i + 1][0] : a + 1; bar.style.width = Math.min(100, (T - a) / (b - a) * 100) + "%"; }
+    // the camera follows the story
+    const CAMS = [[14.5, -97, 40, 2.6], [24.5, 60, 56, 2.7], [38, -30, 62, 4.6]]; while (SCN.ci < CAMS.length && T >= CAMS[SCN.ci][0]) { const c = CAMS[SCN.ci++]; flyTo(c[1], c[2], c[3]); }
+    cam.idle = -9999;
+    // detonations: each warhead that has landed (and was not intercepted) becomes a boom once
+    for (const m of SCN.ms) if (!m.boom && !m.killed && T >= m.tE) { m.boom = true; SCN.booms.push({ lon: m.to[0] + m.jit[0] * 0.3, lat: m.to[1] + m.jit[1] * 0.3, t: m.tE, side: m.side, k: SCN.booms.length, ground: /field|AFB|base|Mountain|Kings|Kitsap/.test(m.name) });
+      if (!SCN.flashed[m.side]) { SCN.flashed[m.side] = 1; if (!STILL.matches) { flashEl.classList.remove("on"); void flashEl.offsetWidth; flashEl.classList.add("on"); } }
+      if (!scnTags.some((x) => !x.free && x.name === m.name)) scnTag(m.name, ll(m.to[0], m.to[1]), T, m.side); }
+    for (const e of scnTags) if (!e.free && T - e.born > 4.5) { e.free = true; e.el.style.display = "none"; }
+    if (T > 60) stopScenario();
+  }
+  function drawScenario(t) {
+    if (!SCN.on) return;
+    const T = now() - SCN.t0, L = [], P = [], RU = [1, 0.32, 0.25], US = [0.35, 0.7, 1], add = (p, c, al, size, seed) => P.push(p[0], p[1], p[2], c[0], c[1], c[2], al, size, seed || 0.5);
+    // missiles: a bright head and a fading trail along the arc
+    for (const m of SCN.ms) {
+      const end = m.killed ? m.killed : m.tE; if (T < m.t0 || T > end + 0.05) continue;
+      const f = Math.min(1, (T - m.t0) / m.dur), c = m.side === "ru" ? RU : US, f0 = Math.max(0, f - 0.4), N = 18; let prev = null, d = 0;
+      for (let k = 0; k <= N; k++) { const g = f0 + (f - f0) * k / N, p = arcPos(m.A, m.B, g, m.h), al = 0.85 * k / N; if (prev) { L.push(...prev.p, c[0], c[1], c[2], prev.al, d); d += 0.02; L.push(...p, c[0], c[1], c[2], al, d); } prev = { p, al }; }
+      add(arcPos(m.A, m.B, f, m.h), [1, 0.95, 0.85], 1, 4.6);
+    }
+    // interceptors: a white streak up from the ground to meet a warhead, then a flash in space
+    for (const it of SCN.ints) {
+      if (T >= it.t0 && T <= it.tI) { const f = (T - it.t0) / (it.tI - it.t0), S = ll(it.site[0], it.site[1]), N = 14; let prev = null, d = 0;
+        for (let k = 0; k <= N; k++) { const g = Math.max(0, f - 0.5) + (f - Math.max(0, f - 0.5)) * k / N, q = [S[0] + (it.P[0] - S[0]) * g, S[1] + (it.P[1] - S[1]) * g, S[2] + (it.P[2] - S[2]) * g], r = 1 + (Math.hypot(...it.P) - 1) * Math.sin(g * Math.PI / 2), n0 = norm(q), p = [n0[0] * r, n0[1] * r, n0[2] * r];
+          if (prev) { L.push(...prev, 0.8, 1, 1, 0.9 * k / N, d); d += 0.02; L.push(...p, 0.8, 1, 1, 0.9 * k / N, d); } prev = p; }
+        const n0 = norm([S[0] + (it.P[0] - S[0]) * f, S[1] + (it.P[1] - S[1]) * f, S[2] + (it.P[2] - S[2]) * f]), r = 1 + (Math.hypot(...it.P) - 1) * Math.sin(f * Math.PI / 2); add([n0[0] * r, n0[1] * r, n0[2] * r], [0.85, 1, 1], 1, 2.6); }
+      const a = T - it.tI; if (a >= 0 && a < 1.6) { add(it.P, [0.85, 1, 1], 1 - a / 1.6, 12 * (1 - a / 1.6) + 2); for (let k = 0; k < 16; k++) { const th = k / 16 * 6.283, rr = 0.012 + a * 0.05; add([it.P[0] + Math.cos(th) * rr, it.P[1] + Math.sin(th) * rr, it.P[2] + Math.sin(th + 1) * rr * 0.5], [0.7, 1, 1], 0.8 * (1 - a / 1.6), 1.4); } }
+    }
+    // detonations: flash, fireball, blast rings, then fallout drifting east
+    for (const b of SCN.booms) {
+      const a = T - b.t, p = ll(b.lon, b.lat);
+      if (a < 0.7) add(p, [1, 1, 0.94], 1, 42 * (1 - a / 0.7) + 4);                                  // the flash
+      if (a < 6) add(p, a < 1.5 ? [1, 0.8, 0.35] : [1, 0.38, 0.16], Math.max(0, 1 - a / 6), 12 * (1 - a / 12));   // the fireball
+      add(p, [1, 0.42, 0.18], 0.55, 4.5, 0.9);                                                       // what keeps burning
+      if (a < 3.6) { const e = 1 - Math.pow(1 - a / 3.6, 3); ring(P, b.lon, b.lat, 0.15 + 2.6 * e, 56, [1, 0.78, 0.4], 1 - a / 3.6, 2.4, 0.3);   // the blast front
+        ring(P, b.lon, b.lat, 0.08 + 1.4 * e, 40, [1, 0.32, 0.2], 1 - a / 3.6, 2.1, 0.6); }
+      if (a > 0.8) { const grow = Math.min(1, (a - 0.8) / 12), Lmax = b.ground ? 10 : 5.5, len = Lmax * grow, bear = (78 + rndS(b.k) * 24) * DEG, cl = Math.max(0.2, Math.cos(b.lat * DEG));
+        for (let k = 0; k < 150; k++) { const u = Math.sqrt(rndS(b.k * 97 + k)), v = (rndS(b.k * 131 + k) - 0.5) * (0.35 + 1.6 * u) * (0.35 + grow), along = u * len;
+          const dlon = (Math.sin(bear) * along + Math.cos(bear) * v) / cl, dlat = Math.cos(bear) * along - Math.sin(bear) * v, q = ll(b.lon + dlon, b.lat + dlat), c = mix3([1, 0.9, 0.35], [0.85, 0.3, 1], u);
+          add(q, c, 0.72 * (1 - u * 0.55) * Math.min(1, (a - 0.8) * 0.7), 3.4, rndS(k)); } }
+    }
+    if (SCN.lm) SCN.lm.set(L); else SCN.lm = mesh(P_LINE, LINE, L, gl.LINES, true);
+    dyn("scen").set(P);
+    drawLines(SCN.lm, t, { lift: 0 }); drawPoints(M.scen, t, { twinkle: 0.15 });
+  }
+  function layoutScenario() {
+    if (!SCN.on) return;
+    const used = [];
+    for (const e of scnTags) { if (e.free) continue; let s = facing(e.p) ? project(e.p) : null;
+      if (s && (used.length >= 7 || used.some((q) => Math.abs(q[0] - s[0]) < 120 && Math.abs(q[1] - s[1]) < 20))) s = null;
+      if (!s) { e.el.style.display = "none"; continue; } used.push(s); e.el.style.display = "block"; e.el.style.left = s[0].toFixed(1) + "px"; e.el.style.top = (s[1] - 14).toFixed(1) + "px"; }
+  }
+  if ($("#acts") && !EMBED) { const b = document.createElement("button"); b.type = "button"; b.id = "scnBtn"; b.innerHTML = "☢ What if"; b.title = "A hypothetical US–Russia nuclear exchange, drawn for illustration"; b.onclick = scenarioNotice; $("#acts").appendChild(b); }
+
   /* ---------- the clock: Zulu (UTC) time, and sunrise and sunset under the crosshair ----------
      The sunrise equation (NOAA's simplified form, good to a minute or two), for the point at the centre of the view, today
      in UTC; the times are Zulu too. Near the poles it says when the sun stays up or down all day. On the Moon and Mars the
@@ -2500,7 +2638,7 @@
     if (window._tsCovered && (++coverSkip & 3)) { last = now(); return; }
     const t = now(), raw = t - last, dt = Math.min(0.1, raw); last = t; frame++; watchPerf(raw);
     if (canvas.clientWidth !== W || canvas.clientHeight !== H) resize();
-    updateTour(dt); updateFollow(); updateReplay(dt); updateCamera(dt);
+    updateTour(dt); updateFollow(); updateScenario(); updateReplay(dt); updateCamera(dt);
     if (world) reveal = Math.min(1, reveal + dt / 2.4);
     if (frame % 120 === 1) { if (!replay.on && PLANET === "earth") SUN = sunDir(); updateClock(); }
     else if (frame % 20 === 0) updateClock();
@@ -2552,6 +2690,7 @@
     if (L.mil.on) drawPoints(M.mil, t, { lift: 0.0024, twinkle: 0.4, keep: KEEP, big: 1.45 });
     if (L.quakes.on) drawPoints(M.quakes, t, { lift: 0.003, twinkle: 0.95 });
     if (L.events.on) drawPoints(M.eonet, t, { lift: 0.004, twinkle: 0.8 });
+    if (SCN.on) drawScenario(t);
     if (!live && L.planes.on) drawHistory(t);                        // the day's recorded air traffic, during the replay
     if (REL.m && REL.m.count && REL.for && REL.for === sel) drawLines(REL.m, t, { lift: 0.003, pulse: 1.6, freq: 2.2, speed: 0.9, hot: [1, 1, 1] });
     if (L.aurora.on && live) drawPoints(M.aurora, t, { twinkle: 0.95 });
@@ -2577,7 +2716,7 @@
     pass(P_COMP, null, (u) => { bindTex(0, RT.scene, u.uScene); bindTex(1, RT.b1[0], u.uB1); bindTex(2, RT.b2[0], u.uB2); bindTex(3, RT.b3[0], u.uB3); gl.uniform1f(u.uTime, t % 100); gl.uniform2f(u.uRes, RT.w, RT.h); });
     gl.enable(gl.BLEND);
     gl.bindVertexArray(null);
-    if (frame % 2 === 0) { layoutLabels(); layoutSky(); layoutMoon(); layoutBody(); layoutIss(); layoutSkyWorlds(); }
+    if (frame % 2 === 0) { layoutLabels(); layoutSky(); layoutMoon(); layoutBody(); layoutIss(); layoutSkyWorlds(); layoutScenario(); }
     trackSel(t); trackMe(); if (frame % 15 === 0) updateHead(dt * 15); if (me.on && frame % 60 === 0) renderMe();
   }
 

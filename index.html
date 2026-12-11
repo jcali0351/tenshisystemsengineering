@@ -230,6 +230,24 @@
   @keyframes warpFlash { 0% { opacity:0; } 35% { opacity:1; } 55% { opacity:1; background-size:100% 100%; } 100% { opacity:0; } }
   @media (prefers-reduced-motion: reduce) { .skyw i { animation:none; } #warp.go { animation:none; } }
   body.cine .skyw { display:none !important; }
+  /* "What if": the hypothetical nuclear scenario */
+  #scen { position:relative; width:min(520px,100%); pointer-events:auto; padding:12px 44px 13px 14px; background:rgba(12,4,10,.9); border-color:rgba(255,90,60,.45); }
+  #scen[hidden] { display:none; }
+  #dock:has(#scen:not([hidden])) { z-index:27; }
+  #scen .mk { font-size:10px; letter-spacing:.14em; text-transform:uppercase; color:#ff8a6a; font-weight:700; }
+  #scen .st { font-weight:700; font-size:15px; margin-top:3px; }
+  #scen p { margin:6px 0 0; font-size:12px; line-height:1.5; color:#e6dcef; }
+  #scen .sb { display:flex; align-items:center; gap:12px; margin-top:10px; }
+  #scen .sb button, #scen .sb a { border:1px solid var(--line); border-radius:99px; padding:6px 13px; font:inherit; font-size:11px; font-weight:700; letter-spacing:.05em; color:#fff; cursor:pointer; background:rgba(255,255,255,.06); text-decoration:none; }
+  #scen .sb .go { background:linear-gradient(90deg,rgba(190,40,30,.75),rgba(120,30,90,.6)); border-color:rgba(255,120,90,.6); }
+  #scen .sp { margin-top:10px; height:2px; background:rgba(255,255,255,.08); } #scen .sp i { display:block; height:100%; width:0; background:linear-gradient(90deg,#ff6a3d,#ffd27a); }
+  #acts #scnBtn { background:linear-gradient(90deg,rgba(160,30,25,.6),rgba(90,20,60,.5)); border:1px solid rgba(255,120,90,.45); }
+  .lab.scnlab { font-weight:700; letter-spacing:.06em; color:#fff; border-color:rgba(255,120,80,.7); background:rgba(30,6,6,.72); box-shadow:0 0 10px rgba(255,90,50,.4); }
+  .lab.scnlab[data-side="us"] { border-color:rgba(110,170,255,.7); box-shadow:0 0 10px rgba(90,150,255,.4); background:rgba(6,12,30,.72); }
+  #nflash { position:fixed; inset:0; z-index:54; pointer-events:none; opacity:0; background:radial-gradient(circle at 50% 50%, rgba(255,250,235,.55), rgba(255,170,90,.18) 45%, rgba(0,0,0,0) 75%); }
+  #nflash.on { animation:nflash .9s ease-out both; }
+  @keyframes nflash { 0% { opacity:0; } 12% { opacity:1; } 100% { opacity:0; } }
+  body.cine #scen { display:none !important; }
   #me, #rp { padding:11px 14px 12px; }
   #me[hidden], #rp[hidden] { display:none; }
   .mk { font-size:9.5px; letter-spacing:.06em; text-transform:uppercase; color:var(--pink); padding-right:40px; }
@@ -1035,7 +1053,7 @@
 <section id="board" class="glass" hidden aria-label="Markets today"></section>
 <div id="ticker"><div id="tape" class="mono"></div></div>
 <div id="msg"></div>
-<script src="viz/world-pulse.js?v=20261211yoursun"></script>
+<script src="viz/world-pulse.js?v=20261211whatif"></script>
 
 <script>
 (function () {
