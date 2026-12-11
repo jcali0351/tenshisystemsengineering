@@ -76,6 +76,25 @@
       float show = step(aSeed, uReveal * 1.02);
       vColor = vec4(c + wv * 0.25, aColor.a * vis(n) * tw * show * nightOnly * (1.0 + wv * 2.2) * uAlpha); gl_PointSize = max(1.0, aSize * uPx); }`, DOT_FS);
 
+  // Data centres: unlike any other dot, a small diamond with a heartbeat (two quick flashes, then rest) and a ring of
+  // light spreading out from it on each beat, every centre on its own moment. Reduced motion: still, no ring.
+  const P_DC = program(`in vec3 aPos; in vec4 aColor; in float aSize; in float aSeed;
+    uniform mat4 uMVP; uniform float uTime, uPx, uLift, uMotion; ${VIS}
+    out vec4 vColor; out float vPh, vBeat;
+    void main(){ vec3 n = normalize(aPos); gl_Position = uMVP * vec4(aPos * (1.0 + uLift), 1.0);
+      float ph = fract(uTime * 0.45 + aSeed);                                          // one beat every ~2.2 s
+      float beat = (exp(-pow(ph * 20.0, 2.0)) + exp(-pow((1.0 - ph) * 20.0, 2.0)) + 0.75 * exp(-pow((ph - 0.17) * 20.0, 2.0))) * uMotion;
+      vPh = ph; vBeat = beat; vColor = vec4(mix(aColor.rgb, vec3(1.0), clamp(beat, 0.0, 1.0) * 0.65), aColor.a * vis(n));
+      gl_PointSize = max(9.0, aSize * uPx * 6.5); }`,
+    `in vec4 vColor; in float vPh, vBeat; uniform float uMotion; out vec4 o;
+    void main(){ vec2 q = (gl_PointCoord - 0.5) * 2.0; float d = length(q), dm = abs(q.x) + abs(q.y);
+      float core = smoothstep(0.24, 0.14, dm) * (0.75 + 0.9 * vBeat);                  // the diamond
+      float glow = exp(-d * d * 18.0) * 0.35 * (0.4 + vBeat);                          // a soft halo that swells on the beat
+      float r = 0.18 + vPh * 0.8, ring = smoothstep(0.075, 0.0, abs(d - r)) * pow(1.0 - vPh, 1.3) * uMotion;   // the ring spreading out
+      float a = max(max(core, glow), ring); if (a < 0.01) discard;
+      vec3 c = mix(vColor.rgb, vec3(0.45, 0.95, 1.0), ring / max(a, 1e-3) * 0.85);   // the ring in cyan, the diamond in its own pink
+      o = vec4(c, vColor.a * a); }`);
+
   const P_LINE = program(`in vec3 aPos; in vec4 aColor; in float aDist;
     uniform mat4 uMVP; uniform float uLift; ${VIS}
     out vec4 vColor; out float vDist;
@@ -384,7 +403,7 @@
       ships: `${sw(C.ship)} still points: ports worldwide · moving points with a trail: real ships, Baltic only.`,
       rail: `${sw(C.rail)} lines: railways worldwide · moving points: real trains, Finland only. The pulses on the lines are decoration.`,
       roads: `${sw([1, 0.32, 0.18])} peak rush hour ?? ${sw([1, 0.78, 0.28])} daytime flow ?? ${sw([0.62, 0.88, 1])} overnight ?? ${sw(C.road)} highways · bright points: live traffic counters in Finland, brighter and larger with more vehicles.`,
-      net: `${sw(C.cable)} lines: communication cables · ${sw(C.dc)} points: data centres.`,
+      net: `${sw(C.cable)} lines: communication cables · ${sw(C.dc)} diamonds: data centres, each beating with a double flash and a cyan ring of light.`,
       power: FUEL.map((f) => `${sw(f[1])} ${f[0]}`).join(" · ") + `. Larger points are bigger stations.`,
       mil: MIL.map((k) => `${sw(k[1])} ${k[0].toLowerCase()}`).join(" · ") + `. Only the sites volunteers have mapped in OpenStreetMap, so it is not a complete list.`,
       quakes: `${sw([1, 0.85, 0.4])} small → ${sw([1, 0.5, 0.2])} → ${sw([1, 0.2, 0.25])} → ${sw([1, 0.3, 0.8])} strong. Rings mark magnitude 2.5 and up.`,
@@ -539,7 +558,7 @@
       L.roads.status("part", "global rush-hour flow model (local time) + live counters (Finland)");
     }
     if (w.cables) { M.cables = mesh(P_LINE, LINE, lineVerts(w.cables.map((c) => c.p), C.cable, 0.34), gl.LINES); }
-    if (w.dcs) { { const a = []; for (const d of w.dcs) { const p = ll(d[0], d[1]), c = ramp([[1, 0.2, 0.75], [1, 0.4, 0.95], [1, 0.75, 0.95], [0.75, 0.6, 1]], rnd()); a.push(p[0], p[1], p[2], c[0], c[1], c[2], 0.9, 1.4 + rnd() * 0.7, rnd()); } M.dcs = mesh(P_POINT, POINT, a, gl.POINTS); } L.net.count(w.dcs.length);
+    if (w.dcs) { { const a = []; for (const d of w.dcs) { const p = ll(d[0], d[1]), c = ramp([[1, 0.2, 0.75], [1, 0.4, 0.95], [1, 0.75, 0.95], [0.75, 0.6, 1]], rnd()); a.push(p[0], p[1], p[2], c[0], c[1], c[2], 0.9, 1.4 + rnd() * 0.7, rnd()); } M.dcs = mesh(P_DC, POINT, a, gl.POINTS); } L.net.count(w.dcs.length);
       for (const d of w.dcs) picks.push({ p: ll(d[0], d[1]), layer: "net", op: d[3] || "", kind: "Data centre", title: d[2] || d[3] || "Data centre", sub: d[3] || "OpenStreetMap" }); }
     if (w.dcs) { const g = new Map(); let top = null;                 // the densest 4-degree cluster of data centres, for the tour
       for (const d of w.dcs) { const k = Math.floor(d[0] / 4) + "," + Math.floor(d[1] / 4), c = g.get(k) || g.set(k, { n: 0, lon: 0, lat: 0 }).get(k); c.n++; c.lon += d[0]; c.lat += d[1]; if (!top || c.n > top.n) top = c; }
@@ -2059,6 +2078,12 @@
     gl.uniform1f(u.uLift, o.lift || 0); gl.uniform1f(u.uReveal, o.reveal ?? 1); gl.uniform1f(u.uSunMix, o.sun || 0); gl.uniform1f(u.uTwinkle, o.twinkle ?? 0.25); gl.uniform1f(u.uWave, o.wave || 0); gl.uniform1f(u.uAlpha, o.alpha ?? 1); gl.uniform3fv(u.uSun, SUN);
     gl.bindVertexArray(m.vao); gl.drawArrays(gl.POINTS, 0, m.count);
   }
+  const STILL = matchMedia("(prefers-reduced-motion: reduce)");
+  function drawDcs(t) {
+    if (!M.dcs || !M.dcs.count) return; const u = use(P_DC, t);
+    gl.uniform1f(u.uLift, 0.0022); gl.uniform1f(u.uMotion, STILL.matches ? 0 : 1);
+    gl.bindVertexArray(M.dcs.vao); gl.drawArrays(gl.POINTS, 0, M.dcs.count);
+  }
   function drawLines(m, t, o = {}) {
     if (!m || !m.count) return; const u = use(P_LINE, t);
     gl.uniform1f(u.uLift, o.lift || 0); gl.uniform1f(u.uPulse, o.pulse || 0); gl.uniform1f(u.uFreq, o.freq || 60); gl.uniform1f(u.uSpeed, o.speed || 1); gl.uniform3fv(u.uHot, o.hot || [1, 1, 1]); gl.uniform3fv(u.uTint, o.tint || [1, 1, 1]); gl.uniform1f(u.uGradF, o.gradF || 1); gl.uniform1f(u.uGradMix, o.tint ? (o.gradMix ?? 0.85) : 0);
@@ -2114,7 +2139,7 @@
     if (L.pop.on) drawPoints(M.lights, t, { lift: 0.0008, sun: 2, twinkle: 0.5 });
     if (L.roads.on) { stepRoadFlow(t); drawLines(M.roads, t, { lift: 0.001, pulse: 1, freq: 28, speed: 0.55, hot: [1, 0.95, 0.7], tint: [1, 0.3, 0.45], gradF: 30 }); drawPoints(M.roadFlow, t, { lift: 0.0016, twinkle: 0.25 }); drawPoints(M.roadLive, t, { lift: 0.0022, twinkle: 0.6 }); }
     if (L.rail.on) drawLines(M.rails, t, { lift: 0.0012, pulse: 1, freq: 20, speed: 0.4, hot: [0.95, 1, 0.7], tint: [0.2, 0.95, 0.75], gradF: 24 });
-    if (L.net.on) { drawLines(M.cables, t, { lift: 0.0016, pulse: 1.3, freq: 7, speed: 0.6, hot: [1, 1, 1], tint: [0.75, 0.3, 1], gradF: 9 }); drawPoints(M.dcs, t, { lift: 0.0022, twinkle: 0.55 }); }
+    if (L.net.on) { drawLines(M.cables, t, { lift: 0.0016, pulse: 1.3, freq: 7, speed: 0.6, hot: [1, 1, 1], tint: [0.75, 0.3, 1], gradF: 9 }); drawDcs(t); }
     if (L.ships.on) { drawPoints(M.ports, t, { lift: 0.0018, twinkle: 0.3 }); if (live) drawOther(ships.mesh, P_MOVER, t); }
     if (L.rail.on && live) drawOther(trains.mesh, P_MOVER, t);
     if (L.routes.on) { drawLines(M.arcs, t, { tint: [1, 0.55, 0.8], gradF: 3.1416, gradMix: 1 }); drawOther(M.flow, P_FLOW, t); drawPoints(M.airports, t, { lift: 0.0025, twinkle: 0.2 }); }
