@@ -222,6 +222,8 @@
   .skyw i { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); border-radius:50%; border:1.5px solid var(--wc); box-shadow:0 0 14px var(--wc), inset 0 0 10px var(--wc); opacity:.75; animation:skywPulse 2.6s ease-in-out infinite; }
   .skyw span { position:absolute; left:0; transform:translateX(-50%); white-space:nowrap; font-size:10px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:#fff; text-shadow:0 0 8px var(--wc), 0 1px 2px #000; }
   .skyw[data-c="red"] { --wc:rgba(255,92,60,.9); } .skyw[data-c="silver"] { --wc:rgba(220,228,255,.8); } .skyw[data-c="blue"] { --wc:rgba(90,170,255,.9); }
+  .skyw[data-c="gold"] { --wc:rgba(255,200,90,.9); }
+  #warp[data-to="sun"] { --wc:rgba(255,190,80,.95); }
   @keyframes skywPulse { 50% { opacity:.35; transform:translate(-50%,-50%) scale(1.08); } }
   #warp { position:fixed; inset:0; z-index:55; pointer-events:none; opacity:0; --wc:rgba(200,170,255,.95);
     background:radial-gradient(circle at var(--x,50%) var(--y,50%), rgba(255,255,255,.98) 0, var(--wc) 14%, rgba(10,6,24,.0) 62%); }
@@ -1053,7 +1055,7 @@
 <section id="board" class="glass" hidden aria-label="Markets today"></section>
 <div id="ticker"><div id="tape" class="mono"></div></div>
 <div id="msg"></div>
-<script src="viz/world-pulse.js?v=20261211whatif"></script>
+<script src="viz/world-pulse.js?v=20261211sun2"></script>
 
 <script>
 (function () {
@@ -1203,7 +1205,7 @@
     var GLYPHS = "01AEIOUXZ#$%+*=/<>";
     var scrTimer = null;
     function scramble() {
-      if (scrTimer) clearInterval(scrTimer);
+      if (scrTimer) clearInterval(scrTimer); else finalTxt = h1.textContent.trim();   // pick up a new title (the globe names the world on show)
       var frame = 0, total = finalTxt.length * 2;
       scrTimer = setInterval(function () {
         frame++;

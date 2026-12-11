@@ -172,6 +172,37 @@
       o = vec4(c, clamp(h / max(fwidth(h), 1e-7), 0.0, 1.0) * uFade);
     }`);
 
+  // The Sun: drawn by ray, like the worlds, but made of light. A boiling surface (granules, brighter faculae, slowly
+  // turning sunspots, darker towards the edge), flame-like prominences just off the limb and a streaked corona fading
+  // far out. uOcc: the planet at the origin hides it (in another world's sky); uGlow scales the corona.
+  const P_SUN = program(`in vec2 aUV; out vec2 vN; void main(){ vN = aUV; gl_Position = vec4(aUV, 0.0, 1.0); }`,
+    `in vec2 vN; uniform vec3 uEye, uC; uniform mat3 uCamRot; uniform vec2 uTan; uniform float uR, uTime, uOcc, uGlow; out vec4 o;
+    float h3(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+    float vn(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(mix(h3(i), h3(i + vec3(1, 0, 0)), f.x), mix(h3(i + vec3(0, 1, 0)), h3(i + vec3(1, 1, 0)), f.x), f.y),
+                 mix(mix(h3(i + vec3(0, 0, 1)), h3(i + vec3(1, 0, 1)), f.x), mix(h3(i + vec3(0, 1, 1)), h3(i + vec3(1, 1, 1)), f.x), f.y), f.z); }
+    float fbm(vec3 p){ float s = 0.0, a = 0.5; for (int k = 0; k < 4; k++) { s += a * vn(p); p *= 2.03; a *= 0.5; } return s; }
+    void main(){
+      vec3 d = uCamRot * normalize(vec3(vN * uTan, -1.0));
+      if (uOcc > 0.5) { float b0 = dot(uEye, d), h0 = b0 * b0 - (dot(uEye, uEye) - 1.0); if (h0 > 0.0 && b0 < 0.0) discard; }
+      vec3 oc = uEye - uC; float b = dot(oc, d); if (b > 0.0) discard;
+      float dd = max(dot(oc, oc) - b * b, 0.0), x = sqrt(dd) / uR, h = uR * uR - dd;
+      vec3 v = normalize(oc - d * b), col = vec3(0.0); float a = 0.0;
+      if (h > 0.0) {
+        vec3 n = (oc + d * (-b - sqrt(h))) / uR; float mu = max(dot(n, -d), 0.0);
+        float g = fbm(n * 16.0 + vec3(0.0, uTime * 0.12, uTime * 0.05)), g2 = fbm(n * 48.0 - vec3(uTime * 0.35)), sp = smoothstep(0.66, 0.74, fbm(n * 3.0 + vec3(7.0, uTime * 0.008, 0.0)));
+        vec3 c = mix(vec3(0.9, 0.24, 0.02), vec3(1.0, 0.72, 0.3), pow(mu, 0.65)) * (0.34 + 0.4 * mu);
+        c *= 0.62 + 0.55 * g + 0.2 * g2; c *= 1.0 - 0.85 * sp;
+        c += vec3(1.0, 0.62, 0.2) * smoothstep(0.6, 0.8, g2) * 0.14 * mu;
+        col = c; a = 1.0;
+      } else {
+        float streak = fbm(v * 5.0 + vec3(uTime * 0.02)), flame = smoothstep(0.55, 0.8, fbm(v * 9.0 + vec3(0.0, uTime * 0.25, 0.0))) * exp(-(x - 1.0) * 22.0);
+        float glow = uGlow * (exp(-(x - 1.0) * 3.2) * 0.95 + exp(-(x - 1.0) * 0.65) * 0.28) * (0.65 + 0.7 * streak);
+        col = vec3(1.0, 0.72, 0.36) * glow + vec3(1.0, 0.35, 0.18) * flame * 1.6; a = clamp(glow + flame, 0.0, 1.0);
+      }
+      o = vec4(col, a);
+    }`);
+
   // Births rise as a bright spark; deaths fall away as a dim one.
   const P_EVENT = program(`in vec3 aPos; in float aT0; in float aKind;
     uniform mat4 uMVP; uniform float uNow, uPx; ${VIS}
@@ -266,7 +297,7 @@
   /* ---------- camera ---------- */
   const cam = { lon: -95, lat: 34, dist: 8.5, tLon: -30, tLat: 22, tDist: 3.9, vLon: 0, vLat: 0, idle: 0, intro: 0 };
   { const a = (QS.get("at") || "").split(",").map(Number);          // a shared view: ?at=longitude,latitude,distance
-    if (a.length === 3 && a.every(Number.isFinite)) { cam.lon = cam.tLon = a[0]; cam.lat = cam.tLat = Math.max(-78, Math.min(78, a[1])); cam.dist = cam.tDist = Math.max(1.22, Math.min(6, a[2])); cam.intro = 1; cam.idle = -45; } }
+    if (a.length === 3 && a.every(Number.isFinite)) { cam.lon = cam.tLon = a[0]; cam.lat = cam.tLat = Math.max(-78, Math.min(78, a[1])); cam.dist = cam.tDist = Math.max(1.176, Math.min(7.5, a[2])); cam.intro = 1; cam.idle = -45; } }
   const COARSE = matchMedia("(max-width: 900px), (pointer: coarse)").matches;
   let MVP = null, PROJ = null, VIEW = null, EYE = [0, 0, 1], W = 1, H = 1, DPR = 1, viewD = 3.9, Q = 1, RS = 1, KEEP = 1;   // KEEP: share of small points shown, fewer when zoomed out   // Q: render scale, lowered by watchPerf(); RS = DPR * Q
   function resize() {
@@ -283,7 +314,7 @@
       if (!spinPaused && cam.idle > (EMBED ? 0 : 2.5)) cam.tLon += dt * 3.6;                    // drift when left alone
       cam.tLon += cam.vLon * dt; cam.tLat += cam.vLat * dt; cam.vLon *= Math.pow(0.04, dt); cam.vLat *= Math.pow(0.04, dt);
     }
-    cam.tLat = Math.max(-78, Math.min(78, cam.tLat)); cam.tDist = Math.max(1.22, Math.min(6, cam.tDist));
+    cam.tLat = Math.max(-78, Math.min(78, cam.tLat)); cam.tDist = Math.max(1.176, Math.min(7.5, cam.tDist));   // zoom: 25% closer in and further out than before
     cam.intro = Math.min(1, cam.intro + dt / 3.2);
     const k = Math.min(1, dt * (cam.intro < 1 ? 1.6 : 7));
     cam.lon += (cam.tLon - cam.lon) * k; cam.lat += (cam.tLat - cam.lat) * k; cam.dist += (cam.tDist - cam.dist) * k;
@@ -1311,7 +1342,7 @@
     const au = Math.hypot(m[0] - e[0], m[1] - e[1], m[2] - e[2]), north = ["spring", "summer", "autumn", "winter"][Math.floor(ls / 90) % 4];
     const g = [m[0] - e[0], m[1] - e[1], m[2] - e[2]], toE = [e[0] - m[0], e[1] - m[1], e[2] - m[2]], toS = [-m[0], -m[1], -m[2]];
     const elong = Math.acos(Math.max(-1, Math.min(1, dot(toE, toS) / (Math.hypot(...toE) * Math.hypot(...toS))))), side = (toS[0] * toE[1] - toS[1] * toE[0]) >= 0 ? 1 : -1;   // the Earth's angle from the sun, as seen from Mars
-    return { geo: g, elong, side, ls, mtc, sol: Math.floor((jd - 2405522.0028779) / 1.0274912517), km: au * 149597870.7, lightMin: au * 8.316746, season: north,
+    return { he: e, hm: m, geo: g, elong, side, ls, mtc, sol: Math.floor((jd - 2405522.0028779) / 1.0274912517), km: au * 149597870.7, lightMin: au * 8.316746, season: north,
       sunLon: wrapLon(-(mtc * 15 + eot + 180)), sunLat: Math.asin(0.42565 * sn(ls)) / DEG + 0.25 * sn(ls) };
   }
   const hhmm = (h) => { const x = ((h % 24) + 24) % 24; return String(Math.floor(x)).padStart(2, "0") + ":" + String(Math.floor((x % 1) * 60)).padStart(2, "0"); };
@@ -1352,7 +1383,7 @@
     ["Apollo 11", 0.67, 23.47, 1, "The first crewed landing: Neil Armstrong and Buzz Aldrin, 20 July 1969"], ["Apollo 12", -3.01, -23.42, 1, "Landed 19 November 1969, within walking distance of the Surveyor 3 probe"], ["Apollo 14", -3.65, -17.47, 1, "Landed 5 February 1971"],
     ["Apollo 15", 26.13, 3.63, 1, "Landed 30 July 1971 with the first car driven on the Moon"], ["Apollo 16", -8.97, 15.5, 1, "Landed 21 April 1972 in the central highlands"], ["Apollo 17", 20.19, 30.77, 1, "Landed 11 December 1972: the last of the Apollo landings"],
     ["Luna 9", 7.08, -64.37, 1, "The first soft landing on the Moon, by the Soviet Union, 3 February 1966"], ["Chang'e 4", -45.5, 177.6, 1, "The first landing on the far side, by China, 3 January 2019"], ["Chandrayaan-3", -69.37, 32.32, 1, "India's lander touched down here, near the south pole, on 23 August 2023"]];
-  const BODIES = { mars: MARS, moon: LUNA };
+  const BODIES = { mars: MARS, moon: LUNA };   // (the Sun joins below, once it is defined)
   // The first visit to a world: its rings, tap targets and labels, and its maps (small first, then sharp).
   function initBody(B, marks, note) {
     if (B.ready) return; B.ready = true; const mk = [];
@@ -1365,18 +1396,20 @@
   }
   // Phobos laps Mars in 7 h 39 min, faster than Mars turns, so it rises in the west; Deimos takes 30 h 18 min.
   const marsMoon = (name, ms) => { const d = ms / 86400000, [r, P, off] = name === "Phobos" ? [2.766, 0.31891, 1.1] : [6.922, 1.26244, 4.2], th = 6.283185 * (d / P - d / 1.02595676) + off; return [Math.sin(th) * r, 0, Math.cos(th) * r]; };
+  const H1_HOME = ($("#brand h1") && $("#brand h1").textContent.trim()) || "World Pulse";   // the page's own title (TENSHI SYSTEMS on the homepage)
   function setPlanet(p, keepView) {
     PLANET = BODIES[p] ? p : "earth"; document.body.classList.toggle("away", PLANET !== "earth");
     stopTour(); stopReplay(); closeMe(); select(null); $("#board").hidden = true; tip.style.display = "none";
     const NAMES = { earth: "⊕ Earth", moon: "☾ Moon", mars: "♂ Mars" }, others = Object.keys(NAMES).filter((k) => k !== PLANET);
     for (const [id, k] of [["#plBtn", others[0]], ["#plBtn2", others[1]]]) { $(id).textContent = NAMES[k]; $(id).dataset.p = k; }
-    $("#brand h1").textContent = "World Pulse" + (PLANET === "mars" ? " · Mars" : PLANET === "moon" ? " · the Moon" : "");
+    $("#brand h1").textContent = H1_HOME + (PLANET === "mars" ? " · Mars" : PLANET === "moon" ? " · the Moon" : PLANET === "sun" ? " · the Sun" : "");
     if (PLANET === "mars") { initBody(MARS, MARSMARKS, (lon) => ` · ${hhmm(MARS.now.mtc + lon / 15)} local time there now`);
       for (const n of ["Phobos", "Deimos"]) if (!MARS.labels.some((f) => f.moon === n)) { const e = document.createElement("div"); e.className = "lab sky moonlab"; e.textContent = n; $("#labels").appendChild(e); MARS.labels.push({ el: e, moon: n }); }
       if (!keepView) { const n = marsNow(Date.now()); flyTo(n.sunLon + 25, 8, 3.9); cam.idle = 0; } }                 // open on the sunlit side
     else if (PLANET === "moon") { const first = !LUNA.ready; initBody(LUNA, LUNAMARKS, () => ""); if (first && LUNA.tex.ready) loadInto(LUNA.tex, LUNA.maps[1]);
       if (!LUNA.labels.some((f) => f.earth)) { const e = document.createElement("div"); e.className = "lab sky moonlab"; e.textContent = "Earth"; $("#labels").appendChild(e); LUNA.labels.push({ el: e, earth: true }); }
       if (!keepView) { flyTo(10, 8, 3.9); cam.idle = 0; } }
+    else if (PLANET === "sun") { wantSolar(); if (!keepView) { flyTo(30, 12, 3.9); cam.idle = 0; } }
     else { SUN = sunDir(); flyTo(cam.lon, 22, 3.9); }
     head.t = 99; head.i = -1;
   }
@@ -1395,6 +1428,9 @@
       a.push(p[0], p[1], p[2], c[0] * day, c[1] * day, c[2] * day, 0.9 * 20, 1.5, (i * 0.618) % 1); }
   }
   function drawBody(t) {
+    if (PLANET === "sun") { const a = []; orbitRings(a); dyn("bodyExtras").set(a);
+      { const u = use(P_POINT, t); gl.uniform3fv(u.uCam, [0, 0, 0]); gl.uniform1f(u.uLift, 0); gl.uniform1f(u.uReveal, 1); gl.uniform1f(u.uSunMix, 0); gl.uniform1f(u.uWave, 0); gl.uniform1f(u.uTwinkle, 0.2); gl.bindVertexArray(M.bodyExtras.vao); gl.drawArrays(gl.POINTS, 0, M.bodyExtras.count); }
+      drawSkyWorlds(true); drawSun([0, 0, 0], 1, 0, 1); drawSkyWorlds(false); return; }
     const B = BODIES[PLANET], a = [], put = (p, c, al, size) => { if (!hiddenByEarth(p)) a.push(p[0], p[1], p[2], c[0], c[1], c[2], al * 20, size, (p[0] * 3.1 + p[2] * 1.7 + 9) % 1); };
     drawSkyWorlds(true);
     if (B.tex.ready) drawSphere(B.tex, [0, 0, 0], 1, IDENT, SUN, B.kind, B.night);
@@ -1421,8 +1457,42 @@
   // Each frame away from the Earth: the clock and the direction of the sun, in that world's own coordinates.
   function bodyTick() {
     if (PLANET === "mars") { MARS.now = marsNow(Date.now()); SUN = ll(MARS.now.sunLon, MARS.now.sunLat); }
-    else { const m = moon.p, s = sunDir(); if (m) SUN = norm([dot(s, m.X), dot(s, m.Y), dot(s, m.Z)]); }
+    else if (PLANET === "moon") { const m = moon.p, s = sunDir(); if (m) SUN = norm([dot(s, m.X), dot(s, m.Y), dot(s, m.Z)]); }
   }
+  /* ---------- the Sun: in every world's sky, and a place to fly to ----------
+     In the sky it hangs in the sun's real direction (far too big and close, like the rest); in its own view it fills the
+     screen, with the Earth and Mars on their real orbits around it (the orbits drawn as rings). The view's figures
+     include the Sun's X-ray brightness right now from NOAA's GOES satellite (the flare classes A, B, C, M and X). */
+  const sunQuad = mesh(P_SUN, [["aUV", 2]], [-1, -1, 1, -1, -1, 1, 1, 1], gl.TRIANGLE_STRIP);
+  function drawSun(c, R, occ, glow) {
+    const u = P_SUN.u; gl.useProgram(P_SUN.p); gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+    gl.uniform3fv(u.uEye, EYE); gl.uniform3fv(u.uC, c); gl.uniform1f(u.uR, R); gl.uniform1f(u.uTime, now()); gl.uniform1f(u.uOcc, occ); gl.uniform1f(u.uGlow, glow);
+    gl.uniform2f(u.uTan, Math.tan(17 * DEG) * W / H, Math.tan(17 * DEG));
+    gl.uniformMatrix3fv(u.uCamRot, false, [VIEW[0], VIEW[4], VIEW[8], VIEW[1], VIEW[5], VIEW[9], VIEW[2], VIEW[6], VIEW[10]]);
+    gl.bindVertexArray(sunQuad.vao); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+  const SOL = { name: "the Sun", kind: -1, night: 1, tex: { ready: false }, picks: [], labels: [] };
+  BODIES.sun = SOL;
+  const helio = (v) => { const r = Math.hypot(v[0], v[1], v[2]); return [v[0] / r, v[2] / r, -v[1] / r]; };   // the ecliptic as the Sun view's equator
+  const SOLAR = { at: 0, now: null, peak: null };
+  const xclass = (f) => { if (!(f > 0)) return null; const L = f >= 1e-4 ? ["X", 1e-4] : f >= 1e-5 ? ["M", 1e-5] : f >= 1e-6 ? ["C", 1e-6] : f >= 1e-7 ? ["B", 1e-7] : ["A", 1e-8]; return L[0] + (f / L[1]).toFixed(1); };
+  function wantSolar() {
+    if (Date.now() - SOLAR.at < 600000) return; SOLAR.at = Date.now();
+    getJson("https://services.swpc.noaa.gov/json/goes/primary/xrays-6-hour.json").then((j) => { const x = j.filter((r) => r.energy === "0.1-0.8nm" && r.flux > 0); if (!x.length) return;
+      SOLAR.now = xclass(x[x.length - 1].flux); SOLAR.peak = xclass(Math.max(...x.map((r) => r.flux))); SOLAR.sat = x[x.length - 1].satellite; }).catch(() => {});
+  }
+  const HEADS = [
+    () => SOLAR.now ? [SOLAR.now, `X-ray brightness right now (GOES-${SOLAR.sat || 18}, NOAA): flare classes run A, B, C, M, X`] : null,
+    () => SOLAR.peak ? [SOLAR.peak, "the strongest X-ray burst in the last 6 hours"] : null,
+    () => { const n = marsNow(Date.now()), km = Math.hypot(...n.he) * 149597870.7; return [(km / 1e6).toFixed(1) + " million km", "from the Sun to the Earth today"]; },
+    () => { const n = marsNow(Date.now()), km = Math.hypot(...n.he) * 149597870.7; return [(km / 299792.458 / 60).toFixed(1) + " min", "for sunlight to reach the Earth"]; },
+    () => ["109 Earths", "would fit across the Sun's face"],
+  ];
+  // the Earth's and Mars's orbits round the Sun, as faint rings of points (in the Sun view)
+  function orbitRings(a) {
+    for (const [r, c] of [[9, [0.35, 0.65, 1]], [13, [1, 0.45, 0.3]]]) for (let k = 0; k < 260; k++) { const th = k / 260 * 6.2832; a.push(Math.cos(th) * r, 0, Math.sin(th) * r, c[0], c[1], c[2], 0.22 * 20, 0.9, (k * 0.618) % 1); }
+  }
+
   /* ---------- the other worlds in the sky, and flying between them ----------
      Earth's sky shows the Moon and a red Mars, the Moon's sky the Earth and Mars, Mars's sky the Earth, each in its real
      direction (Mars from the planets' orbits; the Earth from Mars by its real angle from the sun), drawn far too big and
@@ -1447,7 +1517,12 @@
     } else if (PLANET === "mars" && MARS.now) {
       const n = MARS.now, th = n.elong / DEG * n.side, d = ll(n.sunLon + th, n.sunLat * Math.cos(th * DEG));
       out.push({ key: "earth", c: [d[0] * SKY_D, d[1] * SKY_D, d[2] * SKY_D], R: EARTH_R, color: "blue", name: "the Earth", draw: "earth" });
+    } else if (PLANET === "sun") {
+      const n = marsNow(t), E = helio(n.he), Mm = helio(n.hm);
+      out.push({ key: "earth", c: [E[0] * 9, E[1] * 9, E[2] * 9], R: 0.24, color: "blue", name: "the Earth", draw: "earth" });
+      out.push({ key: "mars", c: [Mm[0] * 13, Mm[1] * 13, Mm[2] * 13], R: 0.18, color: "red", name: "Mars", draw: "mars" });
     }
+    if (PLANET !== "sun" && SUN) out.push({ key: "sun", c: [SUN[0] * 60, SUN[1] * 60, SUN[2] * 60], R: PLANET === "mars" ? 2.3 : 3.2, color: "gold", name: "the Sun", draw: "sun" });
     return out;
   }
   function onScreen(c, R) {
@@ -1457,9 +1532,11 @@
   }
   // the extra spheres for this frame: the ones beyond the globe first (it covers them), the near ones after it
   function drawSkyWorlds(behind) {
-    for (const w of skyWorlds()) { if (!w.draw) continue; const o = onScreen(w.c, w.R); if (!o || o.behind !== behind) continue;
-      if (w.draw === "mars") { if (!MARS.tex.ready && !MARS.asked) { MARS.asked = true; loadInto(MARS.tex, MARS.maps[0]); } if (MARS.tex.ready) drawSphere(MARS.tex, w.c, w.R, IDENT, SUN, 1, 0.4); }
-      else if (w.draw === "earth") { wantPaint(); if (PAINT.tex.ready) drawSphere(PAINT.tex, w.c, w.R, IDENT, SUN, 2, 0.6); } }   // night side 0.6: kept bright enough to find
+    for (const w of skyWorlds()) { if (!w.draw) continue; const o = onScreen(w.c, w.R); if (!o || o.behind !== behind || (behind && w.draw !== "sun" && hiddenByEarth(w.c))) continue;
+      const lit = PLANET === "sun" ? norm([-w.c[0], -w.c[1], -w.c[2]]) : SUN;     // round the Sun, each world is lit from the middle
+      if (w.draw === "sun") drawSun(w.c, w.R, 1, 1);
+      else if (w.draw === "mars") { if (!MARS.tex.ready && !MARS.asked) { MARS.asked = true; loadInto(MARS.tex, MARS.maps[0]); } if (MARS.tex.ready) drawSphere(MARS.tex, w.c, w.R, IDENT, lit, 1, 0.4); }
+      else if (w.draw === "earth") { wantPaint(); if (PAINT.tex.ready) drawSphere(PAINT.tex, w.c, w.R, IDENT, lit, 2, 0.6); } }   // night side 0.6: kept bright enough to find
   }
   const skyTags = {};
   function layoutSkyWorlds() {
@@ -2107,7 +2184,7 @@
     () => L.vital.on && vital ? [num(vital.d.total * ((Date.now() % 86400000) / 86400000)), "people died so far today (modelled)"] : null,
   ];
   const head = { i: -1, t: 99, el: $("#stat") };
-  const headList = () => (PLANET === "mars" ? (MARS.now ? HEADM : []) : PLANET === "moon" ? (moon.p ? HEADL : []) : HEAD);
+  const headList = () => (PLANET === "sun" ? HEADS : PLANET === "mars" ? (MARS.now ? HEADM : []) : PLANET === "moon" ? (moon.p ? HEADL : []) : HEAD);
   function paintHead() { const HEAD = headList(), v = HEAD[head.i] && HEAD[head.i](); if (!v) { head.t = 99; return; } $("#statN").textContent = v[0]; $("#statL").textContent = v[1]; }
   function updateHead(dt) {
     if (!head.el) return; const HEAD = headList();
@@ -2174,6 +2251,7 @@
     if (tour.i === tour.steps.length - 1) { const p = s.at(); s.at = () => p; }      // the last stop holds still
   }
   function startTour() {
+    if (PLANET === "sun") { toast("The tour runs on the Earth, the Moon and Mars. Double-click the Earth to fly home."); return; }
     stopReplay(); closeMe(); select(null); hideHint();
     tour.steps = PLANET === "mars" ? marsTour() : PLANET === "moon" ? moonTour() : tourSteps(); tour.i = 0; tour.on = true;
     $("#board").hidden = true; if (narrow()) $("#panel").open = false;
@@ -2660,7 +2738,7 @@
     if (moonView && moonView.behind) drawMoon(t);                   // the Moon beyond the Earth goes down first, so the Earth covers it
     if (PLANET === "earth") { gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); drawSkyWorlds(true); gl.blendFunc(gl.SRC_ALPHA, gl.ONE); }
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-    if (PLANET !== "moon") { const u = P_ATMO.u; gl.useProgram(P_ATMO.p); gl.uniform1f(u.uMars, PLANET === "mars" ? 1 : 0); gl.uniformMatrix4fv(u.uProj, false, PROJ); gl.uniform1f(u.uD, viewD); gl.uniform1f(u.uS, viewD / Math.sqrt(viewD * viewD - 1));
+    if (PLANET !== "moon" && PLANET !== "sun") { const u = P_ATMO.u; gl.useProgram(P_ATMO.p); gl.uniform1f(u.uMars, PLANET === "mars" ? 1 : 0); gl.uniformMatrix4fv(u.uProj, false, PROJ); gl.uniform1f(u.uD, viewD); gl.uniform1f(u.uS, viewD / Math.sqrt(viewD * viewD - 1));
       gl.uniform3f(u.uSunV, VIEW[0] * SUN[0] + VIEW[4] * SUN[1] + VIEW[8] * SUN[2], VIEW[1] * SUN[0] + VIEW[5] * SUN[1] + VIEW[9] * SUN[2], VIEW[2] * SUN[0] + VIEW[6] * SUN[1] + VIEW[10] * SUN[2]);
       gl.bindVertexArray(quad.vao); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
