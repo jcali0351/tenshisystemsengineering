@@ -779,6 +779,41 @@
     #panel summary { position: sticky; top: 0; z-index: 2; background: rgba(10,6,26,.97); }
     #panel[open] summary { min-height: 44px; }
   }
+  /* === TS-SEE-THROUGH === the HUD panels are tinted glass now, so the globe and its animation show through them
+     (lighter blur, a soft text shadow keeps the words sharp). The spinning rainbow edge used to be a full rainbow fill
+     under an opaque panel; it is now a thin ring of its own (::before, masked to the edge) so it no longer tints the glass.
+     The layers panel scrolls, so a few lines of script below move its ring with the scroll (--st). Phones: no blur and
+     still edges, so the glass stays a little darker there. */
+  :root { --glass: rgba(12,8,28,.46); }
+  #brand, #ts-contact, #panel, #ts-term {
+    border: 0 !important;
+    background:
+      radial-gradient(260px circle at var(--mx, 50%) var(--my, 10%), rgba(0,245,255,.12), rgba(255,43,214,.05) 42%, transparent 72%),
+      linear-gradient(160deg, rgba(10,6,26,.5), rgba(6,4,18,.58)) !important;
+  }
+  #ts-term { background: linear-gradient(160deg, rgba(4,10,20,.58), rgba(3,6,14,.66)) !important; }
+  #brand::before, #ts-contact::before, #panel::before, #ts-term::before {
+    content: ""; position: absolute; inset: 0; z-index: 3; pointer-events: none; border-radius: inherit; padding: 1.5px;
+    background: conic-gradient(from var(--ts-rot), #00f5ff, #6366f1, #ff2bd6, #38bdf8, #4ade80, #00f5ff);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+    animation: ts-spin-beam 4.5s linear infinite;
+  }
+  #ts-term::before { background: conic-gradient(from var(--ts-rot), #4ade80, #00f5ff, #8b5cf6, #ff2bd6, #4ade80); animation-duration: 5.5s; }
+  #panel::before { transform: translateY(var(--st, 0px)); }
+  #ticker { background: rgba(6,4,16,.5); }
+  #ticker .tag { background: rgba(6,4,16,.7); }
+  .glass, #ts-contact { -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+  .glass, #ts-contact, #ts-term, #ticker { text-shadow: 0 1px 2px rgba(0,0,0,.75); }
+  @media (max-width: 900px), (pointer: coarse) {
+    .glass { background: rgba(12,8,28,.62); }
+    #brand, #ts-contact, #panel { background: linear-gradient(160deg, rgba(10,6,26,.64), rgba(6,4,18,.7)) !important; }
+    #brand::before, #ts-contact::before, #panel::before, #ts-term::before { animation: none !important; --ts-rot: 200deg; }
+    .glass, #ts-contact { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    #brand::before, #ts-contact::before, #panel::before, #ts-term::before { animation: none; }
+  }
 </style>
 </head>
 <body>
@@ -1747,6 +1782,9 @@
     });
   }
 })();
+</script>
+<script>/* TS-SEE-THROUGH: keep the layers panel's edge ring in place while the panel scrolls */
+(function(){var p=document.getElementById("panel");if(!p)return;p.addEventListener("scroll",function(){p.style.setProperty("--st",p.scrollTop+"px");},{passive:true});})();
 </script>
 </body>
 </html>
