@@ -944,6 +944,22 @@
   @media (prefers-reduced-motion: reduce) {
     #brand::before, #ts-contact::before, #panel::before, #ts-term::before { animation: none; }
   }
+  /* === TS-BRAND-TYPE === the TENSHI SYSTEMS title, made to read at a glance: heavy, evenly spaced capitals in white
+     fading to ice cyan, held still (no colour cycling), a crisp glow rather than a blur. The decode effect plays once on
+     load and on hover only, and its glitch no longer skews the letters. */
+  #brand h1 {
+    font-family: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Roboto, Arial, sans-serif !important;
+    font-weight: 800 !important; text-transform: uppercase; letter-spacing: .005em !important; font-size: 21px !important; line-height: 1.15 !important;
+    background: linear-gradient(180deg, #ffffff 0%, #ffffff 45%, #b8f6ff 100%) !important; background-size: 100% 100% !important;
+    -webkit-background-clip: text !important; background-clip: text !important; color: transparent !important;
+    animation: none !important; filter: none !important;
+    text-shadow: none; -webkit-text-stroke: 0; position: relative;
+  }
+  #brand h1::selection { color: #fff; }
+  #brand h1 { filter: drop-shadow(0 0 1px rgba(0,245,255,.9)) drop-shadow(0 0 10px rgba(0,245,255,.35)) !important; }
+  #brand h1.ts-glitching { animation: ts-h1-flick .3s steps(3, end) 1 !important; }
+  @keyframes ts-h1-flick { 0%, 100% { filter: drop-shadow(0 0 1px rgba(0,245,255,.9)) drop-shadow(0 0 10px rgba(0,245,255,.35)); } 50% { filter: drop-shadow(-2px 0 0 rgba(255,43,214,.8)) drop-shadow(2px 0 0 rgba(0,245,255,.8)); } }
+  @media (max-width:760px) { #brand h1 { font-size: 17px !important; letter-spacing: 0 !important; } }
 </style>
 </head>
 <body>
@@ -1238,8 +1254,7 @@
         scheduleGlitch();
       }, 5000 + Math.floor(Math.random() * 4500));
     }
-    setTimeout(glitchBurst, 220);
-    scheduleGlitch();
+    setTimeout(glitchBurst, 220);            // decode once on load; again only on hover (not on a timer: the title has to stay readable)
     h1.addEventListener("mouseenter", glitchBurst);
   }
 
