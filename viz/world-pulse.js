@@ -2445,18 +2445,52 @@
     const M = (357.5291 + 0.98560028 * J) % 360, C = 1.9148 * s(M) + 0.02 * s(2 * M) + 0.0003 * s(3 * M), lam = (M + C + 282.9372) % 360;
     const Jt = 2451545 + J + 0.0053 * s(M) - 0.0069 * s(2 * lam), dec = Math.asin(s(lam) * s(23.44)), cw = (s(-0.833) - s(lat) * Math.sin(dec)) / (Math.cos(lat * DEG) * Math.cos(dec));
     if (cw > 1) return { down: true }; if (cw < -1) return { up: true };
-    const w = Math.acos(cw) / DEG, z = (jd) => new Date((jd - 2440587.5) * 86400000).toISOString().slice(11, 16) + "Z";
-    return { rise: z(Jt - w / 360), set: z(Jt + w / 360) };
+    const w = Math.acos(cw) / DEG, ms2 = (jd) => (jd - 2440587.5) * 86400000, z = (m) => new Date(m).toISOString().slice(11, 16) + "Z", r = ms2(Jt - w / 360), st = ms2(Jt + w / 360);
+    return { rise: z(r), set: z(st), riseMs: r, setMs: st };
   }
+  // Time zone -> its main city [latitude, longitude, name], so a visitor's own sunrise can be shown without asking
+  // where they are (the browser already knows the zone; nothing is sent anywhere).
+  const TZCITY = {
+    "America/New_York": [40.71, -74.01, "New York"], "America/Detroit": [42.33, -83.05, "Detroit"], "America/Toronto": [43.65, -79.38, "Toronto"], "America/Chicago": [41.88, -87.63, "Chicago"],
+    "America/Denver": [39.74, -104.99, "Denver"], "America/Phoenix": [33.45, -112.07, "Phoenix"], "America/Los_Angeles": [34.05, -118.24, "Los Angeles"], "America/Vancouver": [49.28, -123.12, "Vancouver"],
+    "America/Anchorage": [61.22, -149.9, "Anchorage"], "Pacific/Honolulu": [21.31, -157.86, "Honolulu"], "America/Edmonton": [53.55, -113.49, "Edmonton"], "America/Winnipeg": [49.9, -97.14, "Winnipeg"],
+    "America/Halifax": [44.65, -63.57, "Halifax"], "America/St_Johns": [47.56, -52.71, "St. John's"], "America/Indiana/Indianapolis": [39.77, -86.16, "Indianapolis"], "America/Kentucky/Louisville": [38.25, -85.76, "Louisville"],
+    "America/Boise": [43.62, -116.2, "Boise"], "America/Puerto_Rico": [18.47, -66.11, "San Juan"], "America/Mexico_City": [19.43, -99.13, "Mexico City"], "America/Monterrey": [25.69, -100.32, "Monterrey"],
+    "America/Tijuana": [32.51, -117.04, "Tijuana"], "America/Guatemala": [14.63, -90.51, "Guatemala City"], "America/Panama": [8.98, -79.52, "Panama City"], "America/Bogota": [4.71, -74.07, "Bogotá"],
+    "America/Lima": [-12.05, -77.04, "Lima"], "America/Caracas": [10.48, -66.9, "Caracas"], "America/Santiago": [-33.45, -70.67, "Santiago"], "America/Argentina/Buenos_Aires": [-34.6, -58.38, "Buenos Aires"],
+    "America/Sao_Paulo": [-23.55, -46.63, "São Paulo"], "America/Montevideo": [-34.9, -56.16, "Montevideo"], "America/Havana": [23.11, -82.37, "Havana"], "America/Jamaica": [18.0, -76.79, "Kingston"],
+    "Europe/London": [51.51, -0.13, "London"], "Europe/Dublin": [53.35, -6.26, "Dublin"], "Europe/Lisbon": [38.72, -9.14, "Lisbon"], "Europe/Madrid": [40.42, -3.7, "Madrid"], "Europe/Paris": [48.86, 2.35, "Paris"],
+    "Europe/Brussels": [50.85, 4.35, "Brussels"], "Europe/Amsterdam": [52.37, 4.9, "Amsterdam"], "Europe/Berlin": [52.52, 13.4, "Berlin"], "Europe/Zurich": [47.38, 8.54, "Zurich"], "Europe/Rome": [41.9, 12.5, "Rome"],
+    "Europe/Vienna": [48.21, 16.37, "Vienna"], "Europe/Prague": [50.08, 14.44, "Prague"], "Europe/Warsaw": [52.23, 21.01, "Warsaw"], "Europe/Copenhagen": [55.68, 12.57, "Copenhagen"], "Europe/Stockholm": [59.33, 18.07, "Stockholm"],
+    "Europe/Oslo": [59.91, 10.75, "Oslo"], "Europe/Helsinki": [60.17, 24.94, "Helsinki"], "Europe/Athens": [37.98, 23.73, "Athens"], "Europe/Istanbul": [41.01, 28.98, "Istanbul"], "Europe/Kiev": [50.45, 30.52, "Kyiv"],
+    "Europe/Kyiv": [50.45, 30.52, "Kyiv"], "Europe/Bucharest": [44.43, 26.1, "Bucharest"], "Europe/Budapest": [47.5, 19.04, "Budapest"], "Europe/Moscow": [55.76, 37.62, "Moscow"], "Atlantic/Reykjavik": [64.15, -21.94, "Reykjavík"],
+    "Africa/Casablanca": [33.57, -7.59, "Casablanca"], "Africa/Lagos": [6.52, 3.38, "Lagos"], "Africa/Cairo": [30.04, 31.24, "Cairo"], "Africa/Nairobi": [-1.29, 36.82, "Nairobi"], "Africa/Johannesburg": [-26.2, 28.05, "Johannesburg"],
+    "Africa/Accra": [5.6, -0.19, "Accra"], "Africa/Addis_Ababa": [9.03, 38.74, "Addis Ababa"], "Asia/Dubai": [25.2, 55.27, "Dubai"], "Asia/Riyadh": [24.71, 46.68, "Riyadh"], "Asia/Tehran": [35.69, 51.39, "Tehran"],
+    "Asia/Jerusalem": [31.77, 35.22, "Jerusalem"], "Asia/Karachi": [24.86, 67.0, "Karachi"], "Asia/Kolkata": [28.61, 77.21, "New Delhi"], "Asia/Calcutta": [28.61, 77.21, "New Delhi"], "Asia/Dhaka": [23.81, 90.41, "Dhaka"],
+    "Asia/Kathmandu": [27.72, 85.32, "Kathmandu"], "Asia/Bangkok": [13.76, 100.5, "Bangkok"], "Asia/Jakarta": [-6.21, 106.85, "Jakarta"], "Asia/Singapore": [1.35, 103.82, "Singapore"], "Asia/Kuala_Lumpur": [3.14, 101.69, "Kuala Lumpur"],
+    "Asia/Manila": [14.6, 120.98, "Manila"], "Asia/Ho_Chi_Minh": [10.82, 106.63, "Ho Chi Minh City"], "Asia/Hong_Kong": [22.32, 114.17, "Hong Kong"], "Asia/Shanghai": [31.23, 121.47, "Shanghai"], "Asia/Taipei": [25.03, 121.57, "Taipei"],
+    "Asia/Seoul": [37.57, 126.98, "Seoul"], "Asia/Tokyo": [35.68, 139.69, "Tokyo"], "Asia/Kabul": [34.56, 69.21, "Kabul"], "Asia/Tashkent": [41.3, 69.24, "Tashkent"], "Asia/Almaty": [43.24, 76.95, "Almaty"],
+    "Australia/Perth": [-31.95, 115.86, "Perth"], "Australia/Adelaide": [-34.93, 138.6, "Adelaide"], "Australia/Darwin": [-12.46, 130.84, "Darwin"], "Australia/Brisbane": [-27.47, 153.03, "Brisbane"],
+    "Australia/Sydney": [-33.87, 151.21, "Sydney"], "Australia/Melbourne": [-37.81, 144.96, "Melbourne"], "Australia/Hobart": [-42.88, 147.33, "Hobart"], "Pacific/Auckland": [-36.85, 174.76, "Auckland"],
+    "Pacific/Fiji": [-18.14, 178.44, "Suva"], "Pacific/Guam": [13.44, 144.79, "Hagåtña"] };
+  const HOME = (() => { try { const z = Intl.DateTimeFormat().resolvedOptions().timeZone; return TZCITY[z] ? { lat: TZCITY[z][0], lon: TZCITY[z][1], name: TZCITY[z][2] } : null; } catch (e) { return null; } })();
+  const localHM = (m) => new Date(m).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   let clockSun = "";
+  // the visitor's own sun first (their exact spot once "Above me" has it, else their time zone's main city), then the crosshair's
   function updateClock() {
     $("#utc").textContent = "ZULU HOURS " + new Date().toISOString().slice(11, 19);
     const el = $("#sunrs"); if (!el) return;
-    let txt = "";
-    if (PLANET === "earth" && !replay.on) { const lat = Math.max(-89.9, Math.min(89.9, cam.lat)), lon = wrapLon(cam.lon), t = sunTimes(lat, lon, Date.now());
-      txt = t.up ? "SUN UP ALL DAY HERE" : t.down ? "SUN DOWN ALL DAY HERE" : `SUNRISE ${t.rise} · SUNSET ${t.set}`;
-      el.title = `At the crosshair, ${Math.abs(lat).toFixed(1)}°${lat >= 0 ? "N" : "S"} ${Math.abs(lon).toFixed(1)}°${lon >= 0 ? "E" : "W"}, today, in Zulu (UTC) time`; }
-    if (txt !== clockSun) { clockSun = txt; el.textContent = txt; el.hidden = !txt; }
+    const rows = [], tips = [], now0 = Date.now();
+    const you = me.lat || me.lon ? { lat: me.lat, lon: me.lon, name: "your location", exact: true } : HOME;
+    if (you) { const t = sunTimes(you.lat, you.lon, now0), where = you.exact ? "AT YOUR LOCATION" : "NEAR " + you.name.toUpperCase();
+      if (t.up || t.down) rows.push(`<b>${t.up ? "SUN UP" : "SUN DOWN"} ALL DAY ${where}</b>`);
+      else { rows.push(`<b>${where}: SUNRISE ${t.rise} \u00b7 SUNSET ${t.set}</b>`); rows.push(`<i>${localHM(t.riseMs)} \u2013 ${localHM(t.setMs)} your time</i>`); }
+      tips.push(you.exact ? "Yours: worked out from the location you shared with Above me, on this device only" : `Yours: from your device's time zone (${you.name}); use Above me for your exact spot. Nothing is sent anywhere`); }
+    if (PLANET === "earth" && !replay.on) { const lat = Math.max(-89.9, Math.min(89.9, cam.lat)), lon = wrapLon(cam.lon), t = sunTimes(lat, lon, now0);
+      rows.push(`<span>CROSSHAIR: ${t.up ? "SUN UP ALL DAY" : t.down ? "SUN DOWN ALL DAY" : `\u2191 ${t.rise} \u2193 ${t.set}`}</span>`);
+      tips.push(`Crosshair: ${Math.abs(lat).toFixed(1)}\u00b0${lat >= 0 ? "N" : "S"} ${Math.abs(lon).toFixed(1)}\u00b0${lon >= 0 ? "E" : "W"}, the centre of the view`); }
+    const html = rows.join("");
+    if (html !== clockSun) { clockSun = html; el.innerHTML = html; el.hidden = !html; el.title = tips.join(" \u00b7 ") + ". Times are today's, in Zulu (UTC) unless marked."; }
   }
   function tick() {
     requestAnimationFrame(tick);

@@ -55,6 +55,9 @@
   #utc { letter-spacing:.06em; }
   #sunrs { flex-basis:100%; padding-left:14px; font-size:10px; letter-spacing:.06em; color:#ffd27a; cursor:help; }
   #sunrs[hidden] { display:none; }
+  #sunrs b, #sunrs i, #sunrs span { display:block; font-style:normal; font-weight:400; }
+  #sunrs i { color:#e8c27a; opacity:.85; font-size:9.5px; }
+  #sunrs span { margin-top:2px; color:var(--mute); font-size:9.5px; }
   .dot { width:7px; height:7px; border-radius:50%; background:var(--mute); flex:none; }
   .dot.live { background:var(--up); box-shadow:0 0 8px var(--up); animation:blink 1.6s infinite; }
   .dot.delay { background:#fbbf24; box-shadow:0 0 6px #fbbf24; }
@@ -1032,7 +1035,7 @@
 <section id="board" class="glass" hidden aria-label="Markets today"></section>
 <div id="ticker"><div id="tape" class="mono"></div></div>
 <div id="msg"></div>
-<script src="viz/world-pulse.js?v=20261211zulu"></script>
+<script src="viz/world-pulse.js?v=20261211yoursun"></script>
 
 <script>
 (function () {
