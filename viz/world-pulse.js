@@ -240,9 +240,11 @@
   const cam = { lon: -95, lat: 34, dist: 8.5, tLon: -30, tLat: 22, tDist: 3.9, vLon: 0, vLat: 0, idle: 0, intro: 0 };
   { const a = (QS.get("at") || "").split(",").map(Number);          // a shared view: ?at=longitude,latitude,distance
     if (a.length === 3 && a.every(Number.isFinite)) { cam.lon = cam.tLon = a[0]; cam.lat = cam.tLat = Math.max(-78, Math.min(78, a[1])); cam.dist = cam.tDist = Math.max(1.22, Math.min(6, a[2])); cam.intro = 1; cam.idle = -45; } }
+  const COARSE = matchMedia("(max-width: 900px), (pointer: coarse)").matches;
   let MVP = null, PROJ = null, VIEW = null, EYE = [0, 0, 1], W = 1, H = 1, DPR = 1, viewD = 3.9, Q = 1, RS = 1;   // Q: render scale, lowered by watchPerf(); RS = DPR * Q
   function resize() {
-    DPR = Math.min(devicePixelRatio || 1, 2); RS = DPR * Q; W = canvas.clientWidth; H = canvas.clientHeight;
+    // phones: 1.5x is sharp enough and draws ~45% fewer pixels than 2x
+    DPR = Math.min(devicePixelRatio || 1, COARSE ? 1.5 : 2); RS = DPR * Q; W = canvas.clientWidth; H = canvas.clientHeight;
     canvas.width = Math.round(W * RS); canvas.height = Math.round(H * RS); makeTargets();
   }
   addEventListener("resize", resize); resize();
@@ -1835,11 +1837,14 @@
   }
   function drawOther(m, prog, t) { if (!m || !m.count) return; use(prog, t); gl.bindVertexArray(m.vao); gl.drawArrays(gl.POINTS, 0, m.count); }
 
-  let SUN = sunDir(), last = now(), frame = 0;
+  let SUN = sunDir(), last = now(), frame = 0, coverSkip = 0;
   gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.clearColor(0.02, 0.012, 0.05, 1);
   function tick() {
     requestAnimationFrame(tick);
     if (document.hidden) { last = now(); return; }
+    // phones: while the page's panels cover most of the screen (window._tsCovered, set by index.html), draw one frame in
+    // four; the skipped frames still move the clock on, so motion and the performance watch see ordinary frame times
+    if (window._tsCovered && (++coverSkip & 3)) { last = now(); return; }
     const t = now(), raw = t - last, dt = Math.min(0.1, raw); last = t; frame++; watchPerf(raw);
     if (canvas.clientWidth !== W || canvas.clientHeight !== H) resize();
     updateTour(dt); updateReplay(dt); updateCamera(dt);
