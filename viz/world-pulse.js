@@ -346,7 +346,7 @@
     canvas.addEventListener("wheel", (e) => { e.preventDefault(); cam.tDist = 1 + (cam.tDist - 1) * Math.exp(e.deltaY * 0.0012); cam.idle = 0; hideHint(); stopTour(); }, { passive: false });
   }
   const hideHint = () => { $("#hint").style.opacity = "0"; };
-  if (matchMedia("(pointer: coarse)").matches) $("#hint").textContent = "Drag to spin · pinch to zoom · tap a point for details";
+  if (matchMedia("(pointer: coarse)").matches) $("#hint").textContent = Math.min(innerWidth, innerHeight) < 600 ? "Drag to spin · pinch to zoom" : "Drag to spin · pinch to zoom · tap a point for details";
   setTimeout(hideHint, 9000);
 
   /* ---------- layers ---------- */
@@ -1842,7 +1842,11 @@
     const o = pickAt(mx, my, 15);
     if (o) showTip(o, mx, my, false); else tip.style.display = "none";
   }
+  // Phones (shortest side under 600 px, so a phone held sideways too; tablets are 744+) get no info cards: a tap, a
+  // search pick or a shared link just turns the globe there.
+  const isPhone = () => Math.min(innerWidth, innerHeight) < 600;
   function select(o, mx, my, card) {
+    if (o && isPhone()) o = null;
     sel = o || null;
     if (!sel) { tip.style.display = "none"; tip.classList.remove("card"); selEl.style.display = "none"; if (REL) REL.for = null; return; }
     if (card && narrow()) { $("#panel").open = false; $("#board").hidden = true; }
