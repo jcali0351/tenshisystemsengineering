@@ -335,7 +335,7 @@
       drag.pts.set(e.pointerId, [e.clientX, e.clientY]); cam.idle = 0;
       if (drag.pts.size >= 2) { const [a, b] = [...drag.pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (drag.pinch) cam.tDist = 1 + (cam.tDist - 1) * (drag.pinch / d); drag.pinch = d; return; }
       const dx = e.clientX - drag.x, dy = e.clientY - drag.y, s = 0.3 * (cam.dist - 0.85) / 3 * (900 / Math.max(500, H));
-      drag.x = e.clientX; drag.y = e.clientY; drag.moved += Math.abs(dx) + Math.abs(dy);
+      drag.x = e.clientX; drag.y = e.clientY; drag.moved += Math.abs(dx) + Math.abs(dy); if (drag.moved > 8 && follow.o) stopFollow();
       cam.tLon -= dx * s; cam.tLat += dy * s; cam.vLon = -dx * s * 30; cam.vLat = dy * s * 30;
     });
     const up = (e) => { drag.pts.delete(e.pointerId); drag.pinch = 0; if (!drag.pts.size) { drag.on = false; canvas.classList.remove("drag"); if (drag.moved < 6) tap(e.clientX, e.clientY, e.pointerType); } else { const [p] = [...drag.pts.values()]; drag.x = p[0]; drag.y = p[1]; } };
@@ -1813,10 +1813,11 @@
     if (rel.rows.length) h += `<div class="ic-nb"><div class="ic-nh">${esc(rel.head)}</div>${rel.rows.map((r, i) => r.o ? `<button type="button" class="ic-nr" data-i="${i}"><i style="background:${r.c}"></i>${esc(r.text)}</button>` : `<div class="ic-nr"><i style="background:${r.c}"></i>${esc(r.text)}</div>`).join("")}</div>`;
     if (d.wiki) h += `<p class="ic-tx">${esc(shortText(d.wiki.text))}</p>`;
     const ln = d.links.slice(); if (d.wiki && d.wiki.url) ln.push([`More on Wikipedia: ${RES(d.wiki.title)}`, d.wiki.url]);
-    h += `<div class="ic-ln">${ln.map(([k, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(k)} &rarr;</a>`).join("")}<button type="button" class="ic-sh">Share a link to this &rarr;</button></div>`;
+    h += `<div class="ic-ln">${ln.map(([k, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(k)} &rarr;</a>`).join("")}${canFollow(o) ? `<button type="button" class="ic-sh ic-fo">${follow.o && follow.o.title === o.title ? "Stop following" : "&#9678; Follow it"}</button>` : ""}<button type="button" class="ic-sh">Share a link to this &rarr;</button></div>`;
     box.className = "ic"; box.innerHTML = h;
     for (const b of box.querySelectorAll("button.ic-nr")) b.onclick = () => goTo(rel.rows[+b.dataset.i].o);
-    box.querySelector(".ic-sh").onclick = share;
+    box.querySelector(".ic-sh:not(.ic-fo)").onclick = share;
+    const fo = box.querySelector(".ic-fo"); if (fo) fo.onclick = () => { if (follow.o && follow.o.title === o.title) stopFollow(); else startFollow(o); refreshFollowBtn(); };
     const img = box.querySelector("img"); if (img) { img.onload = refit; img.onerror = () => { img.closest("a").remove(); refit(); }; }
     refit();
   }
@@ -1843,7 +1844,7 @@
     sel = o || null;
     if (!sel) { tip.style.display = "none"; tip.classList.remove("card"); selEl.style.display = "none"; if (REL) REL.for = null; return; }
     if (card && narrow()) { $("#panel").open = false; $("#board").hidden = true; }
-    showTip(sel, mx, my, card);
+    showTip(sel, mx, my, card); if (brief && !brief.hidden) hideBrief();
     if (PLANET === "earth" && ["planes", "ships", "space", "sats", "rail", "routes", "power", "mil", "net", "sky", "quakes", "events"].includes(sel.layer)) enrich(sel);
     else showRelated(sel, { lines: [] });
   }
@@ -2083,6 +2084,12 @@
   const wrapLon = (x) => ((((x + 180) % 360) + 360) % 360) - 180;
   function flyTo(lon, lat, dist) { cam.tLon = cam.lon + wrapLon(lon - cam.lon); cam.tLat = lat; cam.tDist = dist; cam.vLon = cam.vLat = 0; }
   const tour = { on: false, steps: [], i: 0, t: 0 };
+  // what the strongest quake could touch, in a few words for the briefing ("Within 160 km: 2 cables, 4 power stations.")
+  function quakeReach(q) {
+    try { const r = related({ layer: "quakes", kind: `Earthquake · magnitude ${q.m}`, p: ll(q.lon, q.lat) }), heads = r.rows.filter((x) => !x.o).map((x) => x.text.replace(/ within \d+ km.*$/, "").replace(/ communication/, ""));
+      const km = (/within (\d+) km/.exec((r.rows.find((x) => !x.o) || {}).text || "") || [])[1];
+      return heads.length && km ? ` Within ${km} km: ${heads.join(", ")}.` : ""; } catch (e) { return ""; }
+  }
   function tourSteps() {
     // o: dist (camera distance), dur (seconds), mark (false, or a function giving the point to ring), link ([text, address])
     const out = [], add = (k, title, text, at, o = {}) => out.push({ k, title, text, at, dist: o.dist || 2.2, dur: o.dur || 8, link: o.link, mark: o.mark === false ? null : o.mark || (() => { const a = at(); return a ? ll(a[0], a[1]) : null; }) });
@@ -2099,11 +2106,11 @@
       if (q) add("Markets · delayed", `Biggest move: ${PIN[q.sym][2]}`, `${PIN[q.sym][2]} is ${q.pct >= 0 ? "up" : "down"} ${Math.abs(q.pct).toFixed(2)}% in its latest session, the largest swing on the map.`, () => [PIN[q.sym][0], PIN[q.sym][1]], { dist: 2.1 }); }
     if (L.net.on && S.dc) add("Internet · static map", "Where the internet lives", `${num(S.dc.n)} data centres are mapped in this one cluster, the densest on the globe (OpenStreetMap).`, () => [S.dc.lon, S.dc.lat], { dist: 1.9 });
     if (L.pop.on && S.pop) add("Population · static map", "The most crowded point on the map", `About ${(S.pop.k / 1000).toFixed(1)} million people live in towns and cities inside this half-degree cell (GeoNames).`, () => [S.pop.lon, S.pop.lat], { dist: 2.0 });
-    if (L.ships.on && ships.map.size > 10) add("Shipping · live in the Baltic", "Ships under way", `${num(ships.map.size)} ships are moving here right now (Fintraffic). Ports are mapped worldwide; live positions cover the Baltic only.`, () => [21, 59.3], { dist: 1.75, mark: false });
+    if (L.ships.on && ships.map.size > 10) add("Shipping · live", "Ships under way", `${num(ships.map.size)} ships are moving along the great sea lanes right now; here, through the English Channel, one of the busiest (Open Waters AIS).`, () => [1, 50.6], { dist: 1.9, mark: false });
     if (L.surf.on && S.swell) add("Waves · wave model", `The biggest swell on Earth: ${S.swell.m.toFixed(1)} m`, `Waves this tall, ${Math.round(S.swell.s)} seconds apart, are running across the open ocean here. The coloured lines follow the swell on its way to the coast (NOAA).`, () => [S.swell.lon, S.swell.lat], { dist: 2.4 });
     if (L.cur.on && S.cur) add("Ocean currents · satellite altimetry", `A river in the sea: ${S.cur.sp.toFixed(1)} m/s`, `The fastest surface current mapped right now. The slow dashed lines trace the great currents and the eddies that spin off them (NOAA CoastWatch).`, () => [S.cur.lon, S.cur.lat], { dist: 2.2 });
     if (L.wind.on && S.jet) add("Jet stream · weather model", `The fastest wind on Earth: ${num(S.jet.kmh)} km/h`, `About 10 km up, where airliners cruise. The gold streaks trace the jet stream; the pale ones below are wind near the ground (NOAA GFS).`, () => [S.jet.lon, S.jet.lat], { dist: 2.6 });
-    if (L.quakes.on && S.quake) add("Earthquakes · live", `Strongest in 24 hours: magnitude ${S.quake.m.toFixed(1)}`, `${S.quake.place || "Location not named"} · ${new Date(S.quake.time).toISOString().slice(11, 16)} UTC (USGS).`, () => [S.quake.lon, S.quake.lat], { dist: 2.1 });
+    if (L.quakes.on && S.quake) add("Earthquakes · live", `Strongest in 24 hours: magnitude ${S.quake.m.toFixed(1)}`, `${S.quake.place || "Location not named"} · ${new Date(S.quake.time).toISOString().slice(11, 16)} UTC (USGS).${quakeReach(S.quake)}`, () => [S.quake.lon, S.quake.lat], { dist: 2.1 });
     if (L.events.on && S.event) add(`${S.event.kind} · active`, S.event.title, `One of the natural events NASA is tracking right now (EONET).`, () => [S.event.lon, S.event.lat], { dist: 2.1 });
     if (L.aurora.on && S.aurora && S.aurora.v >= 25) add("Aurora · live forecast", "Northern and southern lights", `${S.aurora.v}% chance of aurora overhead here in the next 30 minutes (NOAA).`, () => [S.aurora.lon, S.aurora.lat], { dist: 2.5, mark: false });
     if (L.moon.on && moon.p) { const m = moon.p, tall = W / H < 1, f = tall ? Math.min(2.9, 1.12 / (W / H)) : 1;
@@ -2128,8 +2135,8 @@
     $("#board").hidden = true; if (narrow()) $("#panel").open = false;
     $("#cap").hidden = false; $("#tourBtn").textContent = "■ Stop"; showStep();
   }
-  function stopTour() { if (!tour.on) return; tour.on = false; $("#cap").hidden = true; $("#tourBtn").textContent = "▶ Tour"; cam.idle = 0; }
-  function nextStep() { if (++tour.i < tour.steps.length) return showStep(); if (!EMBED) return stopTour(); tour.steps = tourSteps(); tour.i = 0; showStep(); }   // the preview loops, with fresh figures
+  function stopTour() { if (!tour.on) return; tour.on = false; if (cine.on) { cine.on = false; document.body.classList.remove("cine", "cine-ui"); try { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); } catch (e) {} } $("#cap").hidden = true; $("#tourBtn").textContent = "▶ Tour"; cam.idle = 0; }
+  function nextStep() { if (++tour.i < tour.steps.length) return showStep(); if (!EMBED && !cine.on) return stopTour(); tour.steps = tourSteps(); tour.i = 0; showStep(); }   // the preview loops, with fresh figures
   function updateTour(dt) {
     if (!tour.on) return;
     const s = tour.steps[tour.i]; tour.t += dt; cam.idle = -5;      // no idle drift while touring
@@ -2137,6 +2144,80 @@
     $("#capBar").style.width = Math.min(100, tour.t / s.dur * 100).toFixed(1) + "%";
     if (tour.t >= s.dur) nextStep();
   }
+
+  /* ---------- "Right now on Earth": a briefing written from the live data (no AI, nothing sent anywhere) ----------
+     The same highlights the Tour visits, as a card on arrival: each line flies there, "Play" runs them as the Tour. */
+  const brief = document.createElement("section"); brief.id = "brief"; brief.className = "glass"; brief.hidden = true;
+  $("#dock").appendChild(brief);
+  function showBrief(force) {
+    if (PLANET !== "earth" || replay.on || tour.on || (sel && !force)) return;
+    // news first: what is happening now; the permanent map facts (data centres, population) and the Moon stay in the Tour
+    const RANK = [/^Earthquakes/, /· active$/, /^Air traffic/, /^Markets · delayed/, /^Waves/, /^Jet stream/, /^Aurora/, /^Space station/, /^Shipping/, /^Ocean currents/, /^Markets · trading/];
+    const rank = (k) => { const i = RANK.findIndex((re) => re.test(k)); return i < 0 ? 99 : i; };
+    const steps = tourSteps().filter((s) => rank(s.k) < 99).sort((a, b) => rank(a.k) - rank(b.k)).slice(0, SMALL ? 4 : 6);
+    if (!steps.length) return;
+    brief.innerHTML = `<div class="mk">Right now on Earth &middot; ${new Date().toISOString().slice(11, 16)} UTC</div><button class="cx" type="button" aria-label="Close">&times;</button>`
+      + `<ol>${steps.map((s, i) => `<li><button type="button" data-i="${i}"><span class="bk">${esc(s.k)}</span><span class="bt">${esc(s.title)}</span><span class="bs">${esc(s.text)}</span></button></li>`).join("")}</ol>`
+      + `<div class="ba"><button type="button" class="bp">&#9654; Play the briefing</button><span>Written from the live data on the globe, updated as it changes.</span></div>`;
+    brief.querySelector(".cx").onclick = hideBrief;
+    brief.querySelector(".bp").onclick = () => { hideBrief(); startTour(); };
+    for (const b of brief.querySelectorAll("li button")) b.onclick = () => { const s = steps[+b.dataset.i], a = s.at(); hideBrief(); if (a) { select(null); flyTo(a[0], a[1] - (SMALL ? 5 : 0), s.dist); cam.idle = -45; } };
+    brief.hidden = false; if (narrow()) $("#panel").open = false;
+  }
+  function hideBrief() { brief.hidden = true; try { sessionStorage.setItem("wp-brief", "1"); } catch (e) {} }
+  if (!EMBED && !QS.get("sel") && !QS.get("at")) setTimeout(() => { let seen = null; try { seen = sessionStorage.getItem("wp-brief"); } catch (e) {} if (!seen) showBrief(); }, 9000);
+  if ($("#acts")) { const b = document.createElement("button"); b.type = "button"; b.id = "nowBtn"; b.innerHTML = "&#9673; Right now"; b.onclick = () => (brief.hidden ? showBrief(true) : hideBrief()); $("#tourBtn").after(b); }
+
+  /* ---------- cinema: no panels, the briefing on a loop, full screen if the browser allows ---------- */
+  const cine = { on: false };
+  const cineX = document.createElement("button"); cineX.id = "cineX"; cineX.type = "button"; cineX.textContent = "Exit cinema (Esc)"; document.body.appendChild(cineX);
+  let cineMoveT = 0;
+  function startCine() {
+    if (cine.on) return; cine.on = true; hideBrief(); closeSeek(); select(null); stopFollow();
+    document.body.classList.add("cine");
+    try { if (document.documentElement.requestFullscreen && !document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {}); } catch (e) {}
+    startTour();
+  }
+  function stopCine() {
+    if (!cine.on) return; cine.on = false; document.body.classList.remove("cine", "cine-ui"); stopTour();
+    try { if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {}); } catch (e) {}
+  }
+  cineX.onclick = stopCine;
+  document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement && cine.on) stopCine(); });
+  addEventListener("keydown", (e) => { if (e.key === "Escape" && cine.on) stopCine(); });
+  addEventListener("pointermove", () => { if (!cine.on) return; document.body.classList.add("cine-ui"); clearTimeout(cineMoveT); cineMoveT = setTimeout(() => document.body.classList.remove("cine-ui"), 2200); });
+  if ($("#acts") && !EMBED) { const b = document.createElement("button"); b.type = "button"; b.id = "cineBtn"; b.innerHTML = "&#9707; Cinema"; b.onclick = startCine; $("#acts").appendChild(b); }
+
+  /* ---------- follow: the camera stays with a plane, ship, satellite or the space station ---------- */
+  const follow = { o: null, dist: 1.6 };
+  const followBar = document.createElement("div"); followBar.id = "followBar"; followBar.className = "glass"; followBar.hidden = true; document.body.appendChild(followBar);
+  const canFollow = (o) => o && o.pos && ["planes", "ships", "space", "sats", "rail"].includes(o.layer);
+  // a ship's ETA (AIS "MM-DD hh:mm" in UTC, no year) as a countdown
+  function etaLeft(e) {
+    const m = /^(\d\d)-(\d\d) (\d\d):(\d\d)$/.exec(e || ""); if (!m || +m[1] < 1 || +m[1] > 12) return "";
+    const now0 = new Date(); let t = Date.UTC(now0.getUTCFullYear(), m[1] - 1, +m[2], +m[3], +m[4]);
+    if (t - now0 > 183 * 864e5) t = Date.UTC(now0.getUTCFullYear() - 1, m[1] - 1, +m[2], +m[3], +m[4]); else if (now0 - t > 183 * 864e5) t = Date.UTC(now0.getUTCFullYear() + 1, m[1] - 1, +m[2], +m[3], +m[4]);
+    const d = (t - now0) / 60000; if (d < -30) return "past its expected arrival"; if (d < 1) return "arriving now";
+    const h = Math.floor(d / 60), dd = Math.floor(h / 24); return "due in " + (dd ? `${dd} d ${h % 24} h` : h ? `${h} h ${Math.round(d % 60)} min` : `${Math.round(d)} min`);
+  }
+  function followText() {
+    const o = follow.o; if (!o) return "";
+    let extra = o.sub || ""; if (o.layer === "ships" && o.info && o.info.dest) { const left = etaLeft(o.info.eta); extra = `heading for ${o.info.dest}${left ? ", " + left : ""}`; }
+    if (o.layer === "planes" || o.layer === "space") { const set = o.layer === "planes" ? planes : iss, m = set.map.get(o.key); if (m) extra = m.sub; }
+    return `<span>Following <b>${esc(o.title)}</b>${extra ? ` &middot; ${esc(extra)}` : ""}</span>`;
+  }
+  function startFollow(o) {
+    if (!canFollow(o)) return; stopTour(); hideBrief(); follow.o = o; follow.dist = o.layer === "sats" || o.layer === "space" ? Math.max(cam.dist, 2.2) : Math.min(cam.dist, 1.7);
+    followBar.hidden = false; renderFollow(); toast(`Following ${o.title}. Drag the globe to stop.`);
+  }
+  function renderFollow() { if (!follow.o) return; followBar.innerHTML = followText() + `<button type="button">Stop following</button>`; followBar.querySelector("button").onclick = stopFollow; }
+  function stopFollow() { if (!follow.o) return; follow.o = null; followBar.hidden = true; cam.idle = 0; if (sel) refreshFollowBtn(); }
+  function updateFollow() {
+    if (!follow.o) return; const p = follow.o.pos(now()); if (!p) return stopFollow();
+    const [lon, lat] = toLL(p); cam.tLon = cam.lon + wrapLon(lon - cam.lon); cam.tLat = Math.max(-78, Math.min(78, lat - (SMALL ? 3 : 0))); cam.idle = -5;
+    if (frame % 90 === 0) renderFollow();
+  }
+  function refreshFollowBtn() { const b = tip.querySelector(".ic-fo"); if (b) b.textContent = follow.o && sel && follow.o.title === sel.title ? "Stop following" : "◎ Follow it"; }
 
   /* ---------- what's above me: satellites, aircraft and the space station over the visitor's own spot ---------- */
   const me = { on: false, p: null, lon: 0, lat: 0, src: "", pass: null }, meEl = $("#meDot");
@@ -2295,7 +2376,7 @@
     if (window._tsCovered && (++coverSkip & 3)) { last = now(); return; }
     const t = now(), raw = t - last, dt = Math.min(0.1, raw); last = t; frame++; watchPerf(raw);
     if (canvas.clientWidth !== W || canvas.clientHeight !== H) resize();
-    updateTour(dt); updateReplay(dt); updateCamera(dt);
+    updateTour(dt); updateFollow(); updateReplay(dt); updateCamera(dt);
     if (world) reveal = Math.min(1, reveal + dt / 2.4);
     if (frame % 120 === 1) { if (!replay.on && PLANET === "earth") SUN = sunDir(); $("#utc").textContent = new Date().toISOString().slice(11, 19) + " UTC"; }
     else if (frame % 20 === 0) $("#utc").textContent = new Date().toISOString().slice(11, 19) + " UTC";

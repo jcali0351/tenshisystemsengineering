@@ -191,6 +191,36 @@
   #skBar kbd { font:11px ui-monospace,Consolas,monospace; color:var(--mute); border:1px solid var(--line); border-radius:5px; padding:1px 6px; }
   @media (min-width:901px) and (pointer:fine) { #skBar { display:flex; } #focusBar { top:62px; } }
   body.away #skBar, body.embed #skBar { display:none; }
+  /* "Right now on Earth": the briefing card */
+  #brief { position:relative; width:min(520px,100%); pointer-events:auto; padding:12px 44px 12px 14px; background:rgba(10,6,24,.88); max-height:min(56vh,520px); overflow-y:auto; }
+  #brief[hidden] { display:none; }
+  #dock:has(#brief:not([hidden])) { z-index:27; }
+  #brief .mk { font-size:10px; letter-spacing:.14em; text-transform:uppercase; color:var(--cyan); font-weight:700; }
+  #brief ol { list-style:none; margin:8px 0 0; padding:0; display:flex; flex-direction:column; gap:2px; }
+  #brief li button { display:grid; width:100%; text-align:left; background:none; border:0; border-radius:8px; padding:6px 8px; color:var(--ink); font:inherit; cursor:pointer; }
+  #brief li button:hover, #brief li button:focus-visible { background:rgba(167,139,250,.14); }
+  #brief .bk { font-size:9.5px; letter-spacing:.08em; text-transform:uppercase; color:var(--pink); }
+  #brief .bt { font-weight:700; font-size:13px; }
+  #brief .bs { font-size:11.5px; color:var(--mute); line-height:1.4; }
+  #brief .ba { display:flex; align-items:center; gap:10px; margin-top:8px; font-size:10.5px; color:var(--mute); }
+  #brief .bp { flex:none; border:1px solid var(--line); border-radius:99px; padding:6px 12px; font:inherit; font-size:11px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:#fff; cursor:pointer; background:linear-gradient(90deg,rgba(124,58,237,.6),rgba(219,39,119,.5)); }
+  /* following a plane, ship or satellite */
+  #followBar { position:fixed; top:62px; left:50%; transform:translateX(-50%); z-index:28; display:flex; align-items:center; gap:12px; padding:7px 8px 7px 14px; font-size:12px; background:rgba(10,6,24,.9); max-width:calc(100vw - 24px); }
+  #followBar[hidden] { display:none; }
+  #followBar span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #followBar button { flex:none; border:1px solid var(--line); border-radius:99px; background:rgba(94,234,212,.14); color:var(--ink); font:inherit; font-size:11px; font-weight:700; padding:5px 11px; cursor:pointer; }
+  @media (max-width:900px), (pointer:coarse) { #followBar { top:auto; bottom:96px; } }
+  /* cinema: nothing but the globe and the captions */
+  #cineX { display:none; }
+  body.cine > *:not(#gl):not(#labels):not(#dock):not(#sel):not(#cineX):not(script):not(style) { display:none !important; }
+  body.cine #dock > *:not(#cap) { display:none !important; }
+  body.cine #dock { bottom:32px; }
+  body.cine #cap { width:min(640px,100%); background:rgba(6,4,16,.55); }
+  body.cine #cap .ct { font-size:20px; } body.cine #cap .cs { font-size:14px; }
+  body.cine #cap .cb { display:none; }
+  body.cine #cineX { display:block; position:fixed; top:16px; right:16px; z-index:60; border:1px solid var(--line); border-radius:99px; padding:7px 14px; background:rgba(6,4,16,.7); color:var(--ink); font:inherit; font-size:11px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; cursor:pointer; opacity:0; transition:opacity .4s; }
+  body.cine.cine-ui #cineX, body.cine #cineX:focus-visible { opacity:1; }
+  body.cine { cursor:none; } body.cine.cine-ui { cursor:auto; }
   #me, #rp { padding:11px 14px 12px; }
   #me[hidden], #rp[hidden] { display:none; }
   .mk { font-size:9.5px; letter-spacing:.06em; text-transform:uppercase; color:var(--pink); padding-right:40px; }
@@ -994,7 +1024,7 @@
 <section id="board" class="glass" hidden aria-label="Markets today"></section>
 <div id="ticker"><button id="boardBtn" class="tag" type="button" hidden><span class="dot delay"></span>Markets &#9652;</button><button id="surfBtn" class="tag" type="button" hidden>Surf report &#9652;</button><div id="tape" class="mono"></div></div>
 <div id="msg"></div>
-<script src="viz/world-pulse.js?v=20261211seek"></script>
+<script src="viz/world-pulse.js?v=20261211now"></script>
 
 <script>
 (function () {
