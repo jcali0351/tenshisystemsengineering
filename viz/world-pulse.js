@@ -1475,7 +1475,7 @@
     add("The Moon · crater", "Copernicus", "A crater 93 km wide with terraced walls and central peaks, a favourite in any small telescope.", 1.9);
     add("The Moon · far side", "Mare Orientale", "A bullseye of mountain rings about 930 km across, right on the edge, almost hidden from the Earth.", 2.3);
     add("The Moon · far side", "South Pole-Aitken basin", "The side we never see from home. This basin, about 2,500 km across, is one of the largest impact scars known.", 2.5);
-    out.push({ k: "World Pulse · by Tenshi Systems Engineering", title: `${num(moon.p.km)} km from home`, text: `${Math.round(moon.p.lit * 100)}% of the near side is in sunlight right now. Tap any ring for more, or press Earth to go back. Tenshi builds live maps like this for your own data.`, at: () => [cam.lon, 10], dist: 3.9, dur: 11, mark: null, link: ["Talk to us →", "../contact.html"] });
+    out.push({ k: "World Pulse · by Tenshi Systems Engineering", title: `${num(moon.p.km)} km from home`, text: `${Math.round(moon.p.lit * 100)}% of the near side is in sunlight right now. Tap any ring for more, or press Earth to go back. Tenshi builds live maps like this for your own data.`, at: () => [cam.lon, 10], dist: 3.9, dur: 11, mark: null, link: ["Talk to us →", "../index.html#ts-contact"] });
     return out;
   }
   const HEADM = [
@@ -1493,7 +1493,7 @@
     add("Mars · landing site", 17, "Curiosity landed in this crater in August 2012 and has been climbing the mountain in its middle.", 1.9);
     add("Mars · impact basin", 6, "The deepest ground on Mars: about 7 km below the plains around it, and wide enough to hold Western Europe.", 2.3);
     add("Mars · polar cap", 14, "A cap of water ice about 1,000 km across, cut by spiral canyons.", 2.4);
-    out.push({ k: "World Pulse · by Tenshi Systems Engineering", title: `${num(MARS.now.km / 1e6)} million km from home`, text: `A radio signal takes ${MARS.now.lightMin.toFixed(1)} minutes to cross that gap right now. Tap any ring for more, or press Earth to go back. Tenshi builds live maps like this for your own data.`, at: () => [cam.lon, 15], dist: 3.9, dur: 11, mark: null, link: ["Talk to us →", "../contact.html"] });
+    out.push({ k: "World Pulse · by Tenshi Systems Engineering", title: `${num(MARS.now.km / 1e6)} million km from home`, text: `A radio signal takes ${MARS.now.lightMin.toFixed(1)} minutes to cross that gap right now. Tap any ring for more, or press Earth to go back. Tenshi builds live maps like this for your own data.`, at: () => [cam.lon, 15], dist: 3.9, dur: 11, mark: null, link: ["Talk to us →", "../index.html#ts-contact"] });
     return out;
   }
 
@@ -2119,7 +2119,7 @@
       add("The Moon · calculated", `${m.name}, ${Math.round(m.lit * 100)}% lit`, `${num(m.km)} km away right now, and straight overhead at the ring on the far side of the Earth. Its pull raises the tides. Drawn much bigger and closer than it is, with its real face and phase.`,
         () => (tall ? [moon.p.lon + 193.5, -moon.p.lat + (SMALL ? 5 : 0)] : [moon.p.lon + 180, -moon.p.lat + 20.5 + (SMALL ? 5 : 0)]), { dist: tall ? Math.min(6, 1 + 11 / f) : 1 + 5 / f, mark: false, dur: 10 }); }
     if (L.space.on && iss.map.has("iss")) add("Space station · live", "The International Space Station", `${iss.map.get("iss").sub}, with a crew on board.`, () => { const m = iss.map.get("iss"); return m ? lonlat(moverPos(m, now())) : null; }, { dist: 2.6, mark: () => { const m = iss.map.get("iss"); return m ? moverPos(m, now()) : null; } });
-    add("World Pulse · by Tenshi Systems Engineering", "That's the planet right now", (EMBED ? "Open it full screen to explore." : "Drag, pinch and tap to explore.") + " Tenshi builds live maps like this for your own data.", () => [cam.lon, 20], { dist: 3.9, dur: 11, mark: false, link: ["Talk to us →", "../contact.html"] });
+    add("World Pulse · by Tenshi Systems Engineering", "That's the planet right now", (EMBED ? "Open it full screen to explore." : "Drag, pinch and tap to explore.") + " Tenshi builds live maps like this for your own data.", () => [cam.lon, 20], { dist: 3.9, dur: 11, mark: false, link: ["Talk to us →", "../index.html#ts-contact"] });
     return out;
   }
   function showStep() {

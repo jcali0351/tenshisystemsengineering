@@ -50,6 +50,9 @@ __DOMAIN__ {
 	root * __APP__
 	@private path /platform* /tools* /.git* /.github* /docs* /node_modules* /marketing* /src* /.claude* /package.json /package-lock.json /*.md /*.patch /.gitignore /*.mjs *.py
 	respond @private 404
+	# 2026-12-11: the old site pages were taken down; 410 Gone tells search engines to drop them for good
+	@gone path /about.html /arcade-embed.html /blog.html /classic.html /contact.html /game-arcade.html /game-station-defense.html /game-undercity.html /games.html /knowledge-base.html /leaderboard-arcade.html /leaderboard-station-defense.html /leaderboard-undercity.html /media.html /news.html /portfolio.html /projects.html /services.html /shop.html /team.html /technology.html /themes.html /visualization.html /wisconsin.html /blog/* /services/* /projects/* /only-farms/* /white/* /neon/* /brand/index.html /sandbox/*.html
+	respond @gone "This page has been removed. Visit https://__DOMAIN__/" 410
 	# zstd and gzip (this Caddy build has no Brotli encoder; zstd is as good or better for browsers that support it).
 	encode zstd gzip
 	import security_headers
