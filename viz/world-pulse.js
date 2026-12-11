@@ -2408,6 +2408,22 @@
     return out;
   };
 
+  /* ---------- the minimap in the homepage's control panel draws from these (window._wpMini) ----------
+     The land mask and population once; the live things (aircraft sample, quakes, storms, the ISS and its next lap, the
+     sun, the globe's view) refreshed at most every second. Positions are [lon, lat]. */
+  let miniCache = null, miniAt = 0;
+  window._wpMini = () => {
+    const tn = now(); if (miniCache && tn - miniAt < 1) { miniCache.cam = { lat: cam.lat, lon: wrapLon(cam.lon), dist: cam.dist, planet: PLANET }; return miniCache; }
+    const o = { land: world && world.land, pop: world && world.pop, cam: { lat: cam.lat, lon: wrapLon(cam.lon), dist: cam.dist, planet: PLANET } };
+    if (PLANET === "earth") { const [sl, sd] = lonlat(SUN); o.sun = [sl, sd]; }
+    const ac = []; let k = 0; for (const m of planes.map.values()) { if (k++ % 3) continue; ac.push(lonlat(moverPos(m, tn))); if (ac.length > 2500) break; } o.planes = ac; o.nPlanes = planes.map.size;
+    o.quakes = (S.quakeList || []).map((q) => [q.lon, q.lat, q.m, q.time]);
+    o.storms = picks.filter((x) => x.layer === "events").map((x) => { const [lo, la] = lonlat(x.p); return [lo, la, x.kind]; });
+    const im = iss.map.get("iss"); if (im) o.iss = lonlat(moverPos(im, tn));
+    const sat = SATS.find((x) => /^ISS/.test(x.name)); if (sat) { const tr = []; for (let dt = 0; dt <= 5600; dt += 80) tr.push(lonlat(satPos(sat.el, tn + dt, gmst(Date.now() + dt * 1000)))); o.issTrack = tr; }
+    miniCache = o; miniAt = tn; return o;
+  };
+
   /* ---------- what's above me: satellites, aircraft and the space station over the visitor's own spot ---------- */
   const me = { on: false, p: null, lon: 0, lat: 0, src: "", pass: null }, meEl = $("#meDot");
   function aboveMe() {

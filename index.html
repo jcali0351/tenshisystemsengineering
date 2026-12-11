@@ -663,7 +663,7 @@
     background: #040914; border: 1px solid rgba(0,245,255,.34);
     box-shadow: inset 0 0 18px rgba(0,245,255,.12), 0 0 14px rgba(0,245,255,.12);
   }
-  #ts-pixmap { display: block; cursor: crosshair; width: 100%; height: 86px; image-rendering: pixelated; }
+  #ts-pixmap { display: block; cursor: crosshair; width: 100%; height: 86px; image-rendering: auto; }
   .ts-pixbar {
     display: flex; align-items: center; justify-content: space-between; gap: 6px;
     padding: 3px 7px; background: rgba(0,20,36,.88); border-top: 1px solid rgba(0,245,255,.22);
@@ -874,8 +874,8 @@
     border-radius: 0 !important; box-shadow: none !important;
   }
   #ts-pixmap {
-    -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 15%, #000 85%, transparent 100%);
-    mask-image: linear-gradient(90deg, transparent 0%, #000 15%, #000 85%, transparent 100%);
+    -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 4%, #000 96%, transparent 100%);
+    mask-image: linear-gradient(90deg, transparent 0%, #000 4%, #000 96%, transparent 100%);
   }
   .ts-pixbar {
     background: linear-gradient(90deg, transparent, rgba(0,20,36,.72) 15%, rgba(0,20,36,.72) 85%, transparent) !important;
@@ -1063,7 +1063,7 @@
 <section id="board" class="glass" hidden aria-label="Markets today"></section>
 <div id="ticker"><div id="tape" class="mono"></div></div>
 <div id="msg"></div>
-<script src="viz/world-pulse.js?v=20261211pools"></script>
+<script src="viz/world-pulse.js?v=20261211mini"></script>
 
 <script>
 (function () {
@@ -1280,420 +1280,123 @@
 <!-- === TS-PIXEL-WORLDMAP-JS === -->
 <script>
 (function () {
+  // The control panel's minimap: a small live radar of the same world the globe shows. LED-dot continents from the
+  // globe's own land map, the real day and night line with city lights on the night side, the globe's field of view,
+  // air traffic as a warm haze, today's earthquakes pulsing red, storms turning, the ISS and its next lap, a slow sweep.
+  // Data from window._wpMini (viz/world-pulse.js), read about once a second; until it arrives, a plain grid.
   var cv = document.getElementById("ts-pixmap");
   if (!cv || !cv.getContext) return;
-  var ctx = cv.getContext("2d");
-  var W = cv.width, H = cv.height;
-
-  var MAP = ["........................@@@@@@@@@@@@@@@@@@@@@@..........@@@.....................@@@.....................", ".................@@@...@####@......@#########@......................@@.......@@@###@@...................", "................@###@@.@#####@@.....@########@..........................@@@@@########@@@@@@@@@@@........", "@....@@@@@@@@@@@######@#####@.@@@....@####@@@...........@@@@@@@...@@@@@@########################@@@@@@@@", "@@@.@####################@@@..@##@...@##@@....@@.......@#######@@@#####################################@", "....@###@@@@############@....@##@....@@@..............@##@@###################################@@@@#@@@@.", ".....@@@....@###########@....@###@....................@#@..@################################@@....@.....", ".............@@##########@@@.@####@...............@@...@#@@################################@.....@@.....", "...............@############@####@@@.............@@@.@@#####################################@@..........", "................@###############@..@...............@@########@@###@########################@.@..........", "................@##############@@@..................@@@#####@..@#@.@######################@@.@..........", "................@#############@..................@@@@..@@@#@#@@##@.@###################@#@...@..........", "................@#############@..................@#@......@.@@####@.@#################@.@...@...........", ".................@###########@....................@#@@@.......@####@##################@....@............", "..................@#####@@@@@....................@#####@@@@@@@########################@.................", "...................@###@....@...................@#####################################@.................", "....................@##@........................@####################@@@#############@@.................", ".....................@#@.......................@###############@####@...@###@@@####@@...................", "......................@@@@@....................@##############@.@##@@....@#@...@##@.....................", "........................@@@@...................@###############@##@......@#@....@##@....................", "...........................@....@..............@#################@........@......@@@....................", ".............................@@@#@@.............@###@#############@.......@@...........@@...............", ".............................@#####@@............@@@.@@##########@...............@...@..................", ".............................@######@..................@########@...............@@..@@..................", ".............................@#######@@................@#######@.................@@.@@@...@.............", ".............................@#########@@@.............@######@...................@........@@@..........", ".............................@###########@..............@#####@.............................@@@.........", ".............................@###########@..............@######@..........................@.............", "..............................@#########@..............@#######@.@@.....................@@@..@..........", "...............................@########@..............@######@..@.....................@###@@@..........", "................................@######@................@####@...@...................@@#######@@........", "...............................@######@.................@####@.......................@#########@........", "...............................@#####@...................@##@........................@#########@........", "...............................@####@....................@#@@........................@#@@@@####@........", "...............................@###@......................@..........................@@....@@##@........", "...............................@##@..........................................................@@.......@.", "...............................@#@....................................................................@.", "...............................@@...................................................................@@..", "...............................@@.......................................................................", "..............................@@@.......................................................................", "................................@.......................................................................", "........................................................................................................"];
-  var ROWS = MAP.length, COLS = MAP[0].length;
-  var cellW = W / COLS, cellH = H / ROWS;
-  var LAT_MAX = 80, LAT_MIN = -60;
-
-  function toXY(lon, lat) {
-    return [
-      ((lon + 180) / 360) * W,
-      ((LAT_MAX - Math.max(LAT_MIN, Math.min(LAT_MAX, lat))) / (LAT_MAX - LAT_MIN)) * H
-    ];
-  }
-
-  // Independent fade phase, speed, blink cycle & accent color for all 1,415 real-Earth pixels
-  var PX = [];
-  for (var pr = 0; pr < ROWS; pr++) {
-    for (var pc = 0; pc < COLS; pc++) {
-      var pch = MAP[pr][pc];
-      if (pch === ".") continue;
-      PX.push({
-        ch: pch, px: pc * cellW, py: pr * cellH,
-        lon: ((pc + 0.5) / COLS) * 360 - 180,
-        lat: LAT_MAX - ((pr + 0.5) / ROWS) * (LAT_MAX - LAT_MIN),
-        ph: Math.random() * Math.PI * 2,
-        spd: 0.028 + Math.random() * 0.085,
-        bPer: 70 + Math.floor(Math.random() * 210),
-        bOff: Math.floor(Math.random() * 260),
-        pink: Math.random() < 0.28
-      });
+  var ctx = cv.getContext("2d"), W = cv.width, H = cv.height, LAT_MAX = 80, LAT_MIN = -60, D2R = Math.PI / 180;
+  var STEP = 4, COLS = Math.floor(W / STEP), ROWS = Math.floor(H / STEP);
+  function X(lon) { return ((lon + 180) / 360) * W; }
+  function Y(lat) { return ((LAT_MAX - Math.max(LAT_MIN, Math.min(LAT_MAX, lat))) / (LAT_MAX - LAT_MIN)) * H; }
+  var dots = null, lights = null, data = null, dataAt = 0, tick = 0, waves = [];
+  var pktEl = document.getElementById("tsPixPkt"), nodeEl = document.getElementById("tsPixNode");
+  var NODES = [[-74.0, 40.7, "NYC"], [-118.2, 34.0, "LAX"], [-87.6, 41.9, "ORD"], [-0.1, 51.5, "LON"], [8.6, 50.1, "FRA"], [139.7, 35.7, "TYO"], [103.8, 1.3, "SIN"], [151.2, -33.9, "SYD"],
+    [-46.6, -23.5, "SAO"], [55.3, 25.2, "DXB"], [72.9, 19.1, "BOM"], [127.0, 37.5, "SEL"], [31.2, 30.0, "CAI"], [-99.1, 19.4, "MEX"], [18.4, -33.9, "CPT"]];
+  function buildDots(land) {        // one dot per 4-pixel cell that sits on land
+    var bits = Uint8Array.from(atob(land.b64), function (c) { return c.charCodeAt(0); }), out = [];
+    for (var r = 0; r < ROWS; r++) for (var c = 0; c < COLS; c++) {
+      var lon = ((c + 0.5) * STEP / W) * 360 - 180, lat = LAT_MAX - ((r + 0.5) * STEP / H) * (LAT_MAX - LAT_MIN);
+      var n = Math.min(land.h - 1, Math.floor((90 - lat) / 180 * land.h)) * land.w + Math.min(land.w - 1, Math.floor((lon + 180) / 360 * land.w));
+      if (bits[n >> 3] & (128 >> (n & 7))) out.push([c * STEP + STEP / 2, r * STEP + STEP / 2, lon, lat, Math.random()]);
     }
+    return out;
   }
-
-  var NODES = [
-    [-74.0, 40.7, "NYC"], [-118.2, 34.0, "LAX"], [-87.6, 41.9, "ORD"], [-0.1, 51.5, "LON"],
-    [8.6, 50.1, "FRA"], [139.7, 35.7, "TYO"], [103.8, 1.3, "SIN"], [151.2, -33.9, "SYD"],
-    [-46.6, -23.5, "SAO"], [55.3, 25.2, "DXB"], [72.9, 19.1, "BOM"], [127.0, 37.5, "SEL"],
-    [31.2, 30.0, "CAI"], [-99.1, 19.4, "MEX"], [18.4, -33.9, "CPT"]
-  ];
-
-  // High-energy cyber packet arcs
-  var packets = [];
-  for (var i = 0; i < 10; i++) {
-    var a = NODES[i % NODES.length], b = NODES[(i * 5 + 4) % NODES.length];
-    packets.push({ a: a, b: b, t: Math.random(), spd: 0.007 + Math.random() * 0.012, col: i % 3 === 0 ? "#ff4fd8" : i % 3 === 1 ? "#00f5ff" : "#4ade80" });
-  }
-
-  // Mini glowing aircraft blips cruising along global corridors
-  var CORRIDORS = [
-    [[-74, 40.7], [-0.1, 51.5]], [[-118, 34], [139.7, 35.7]], [[-0.1, 51.5], [55.3, 25.2]],
-    [[55.3, 25.2], [103.8, 1.3]], [[139.7, 35.7], [151.2, -33.9]], [[-74, 40.7], [-46.6, -23.5]],
-    [[8.6, 50.1], [127, 37.5]], [[-118, 34], [-74, 40.7]], [[72.9, 19.1], [103.8, 1.3]],
-    [[-0.1, 51.5], [18.4, -33.9]]
-  ];
-  var jets = CORRIDORS.map(function (c, idx) {
-    return { a: c[0], b: c[1], t: Math.random(), dir: idx % 2 ? 1 : -1, spd: 0.0022 + Math.random() * 0.0022 };
-  });
-
-  var pings = [];
-  var waves = []; // expanding energy shockwaves (lub-dub + click bursts)
-  var tick = 0;
-  var pktEl = document.getElementById("tsPixPkt");
-  var nodeEl = document.getElementById("tsPixNode");
-
-  // Fire triple neon lock-on shockwave wherever the user clicks on the minimap
+  function buildLights(pop) { var out = []; for (var i = 0; i < pop.length; i++) if (pop[i][2] >= 250) out.push([X(pop[i][0] / 100), Y(pop[i][1] / 100), Math.min(1, Math.sqrt(pop[i][2] / 6000))]); return out; }
   cv.addEventListener("click", function (e) {
-    var r = cv.getBoundingClientRect();
-    var cx = ((e.clientX - r.left) / r.width) * W;
-    var cy = ((e.clientY - r.top) / r.height) * H;
-    waves.push({ x: cx, y: cy, r: 2, max: 140, spd: 3.4, col: "#ff4fd8" });
-    waves.push({ x: cx, y: cy, r: 2, max: 190, spd: 2.3, col: "#00f5ff" });
-    pings.push({ x: cx, y: cy, r: 2, col: "#4ade80", lbl: "LOCK" });
+    var r = cv.getBoundingClientRect(), x = ((e.clientX - r.left) / r.width) * W, y = ((e.clientY - r.top) / r.height) * H;
+    waves.push({ x: x, y: y, r: 2, max: 90, col: "0,245,255" }); waves.push({ x: x, y: y, r: 2, max: 60, col: "74,222,128" });
   });
-
-  function parseCoords() {
-    var laEl = document.getElementById("tsLat"), loEl = document.getElementById("tsLon");
-    if (!laEl || !loEl) return [22, -40];
-    var laM = laEl.textContent.match(/([\d.]+).*([NS])/);
-    var loM = loEl.textContent.match(/([\d.]+).*([EW])/);
-    var la = laM ? parseFloat(laM[1]) * (laM[2] === "S" ? -1 : 1) : 22;
-    var lo = loM ? parseFloat(loM[1]) * (loM[2] === "W" ? -1 : 1) : -40;
-    return [la, lo];
+  // the visible cap of the globe (horizon circle round the view's centre), as a polyline split where it crosses the map's edge
+  function footprint(lat, lon, dist) {
+    var rho = Math.acos(Math.min(1, 1 / Math.max(1.01, dist))), la = lat * D2R, lo = lon * D2R, pts = [], seg = [], prevX = null;
+    for (var k = 0; k <= 72; k++) {
+      var b = k / 72 * 2 * Math.PI, sla = Math.asin(Math.sin(la) * Math.cos(rho) + Math.cos(la) * Math.sin(rho) * Math.cos(b));
+      var slo = lo + Math.atan2(Math.sin(b) * Math.sin(rho) * Math.cos(la), Math.cos(rho) - Math.sin(la) * Math.sin(sla)), L = ((slo / D2R + 540) % 360) - 180, x = X(L), y = Y(sla / D2R);
+      if (prevX !== null && Math.abs(x - prevX) > W / 2) { pts.push(seg); seg = []; } seg.push([x, y]); prevX = x;
+    }
+    pts.push(seg); return pts;
   }
-
-  function sunPos() {
-    var now = new Date();
-    var utcH = now.getUTCHours() + now.getUTCMinutes() / 60 + now.getUTCSeconds() / 3600;
-    var sunLon = ((12 - utcH) * 15 + 540) % 360 - 180;
-    var dayOfYear = Math.floor((now - new Date(now.getUTCFullYear(), 0, 0)) / 86400000);
-    var sunDec = -23.44 * Math.cos((2 * Math.PI / 365) * (dayOfYear + 10));
-    return [sunLon, sunDec];
-  }
-  function isDay(lon, lat, sunLon, sunDec) {
-    var d2r = Math.PI / 180;
-    return Math.sin(lat * d2r) * Math.sin(sunDec * d2r) + Math.cos(lat * d2r) * Math.cos(sunDec * d2r) * Math.cos((lon - sunLon) * d2r);
-  }
-
-  // phones: the map draws every other frame, and not at all while its panel is minimised or the tab is hidden
   var mapCoarse = matchMedia("(max-width: 900px), (pointer: coarse)").matches, mapSkip = 0, mapBrand = document.getElementById("brand");
+  var still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   function frame() {
-    if (document.hidden || (mapBrand && mapBrand.classList.contains("collapsed")) || (mapCoarse && (++mapSkip & 1))) { requestAnimationFrame(frame); return; }
-    tick++;
-    var bg = ctx.createLinearGradient(0, 0, 0, H);
-    bg.addColorStop(0, "#020612");
-    bg.addColorStop(0.5, "#050d20");
-    bg.addColorStop(1, "#020510");
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, W, H);
-
-    // Tactical lat/lon grid + Equator
-    ctx.strokeStyle = "rgba(0,245,255,0.075)";
-    ctx.lineWidth = 1;
-    for (var gx = 0; gx < W; gx += 52) { ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, H); ctx.stroke(); }
-    for (var gy = 0; gy < H; gy += 36) { ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(W, gy); ctx.stroke(); }
-    var eqY = toXY(0, 0)[1];
-    ctx.strokeStyle = "rgba(0,245,255,0.16)";
-    ctx.setLineDash([4, 4]);
-    ctx.beginPath(); ctx.moveTo(0, eqY); ctx.lineTo(W, eqY); ctx.stroke();
-    ctx.setLineDash([]);
-
-    var ll0 = parseCoords();
-    var tp0 = toXY(ll0[1], ll0[0]);
-    var globalBreath = 0.5 + 0.5 * Math.sin(tick * 0.05);
-
-    // Double-pulse lub-dub planetary heartbeat shockwave from live target lock
-    if (tick % 165 === 1 || tick % 165 === 22) {
-      waves.push({ x: tp0[0], y: tp0[1], r: 3, max: W * 0.72, spd: 2.8, col: tick % 165 === 1 ? "#00f5ff" : "#4ade80" });
-    }
-    // Occasional remote hub cyber-pulse
-    if (tick % 110 === 55) {
-      var rh = NODES[Math.floor(Math.random() * NODES.length)];
-      var rhp = toXY(rh[0], rh[1]);
-      waves.push({ x: rhp[0], y: rhp[1], r: 2, max: 130, spd: 2.0, col: "#ff4fd8" });
-    }
-
-    // Breathing radial ambient aura around target lock
-    var aura = ctx.createRadialGradient(tp0[0], tp0[1], 4, tp0[0], tp0[1], 175 + globalBreath * 65);
-    aura.addColorStop(0, "rgba(0,245,255," + (0.16 + globalBreath * 0.09).toFixed(3) + ")");
-    aura.addColorStop(0.5, "rgba(255,79,216," + (0.05 + globalBreath * 0.04).toFixed(3) + ")");
-    aura.addColorStop(1, "rgba(0,0,0,0)");
-    ctx.fillStyle = aura;
-    ctx.fillRect(0, 0, W, H);
-
-    // Dual counter-sweeping CRT radar beams
-    var sweepX = (tick * 2.5) % W;
-    var sg = ctx.createLinearGradient(sweepX - 76, 0, sweepX, 0);
-    sg.addColorStop(0, "rgba(0,245,255,0)");
-    sg.addColorStop(0.82, "rgba(0,245,255,0.14)");
-    sg.addColorStop(1, "rgba(74,222,128,0.38)");
-    ctx.fillStyle = sg;
-    ctx.fillRect(sweepX - 76, 0, 76, H);
-
-    var sweep2 = W - ((tick * 1.35) % W);
-    var sg2 = ctx.createLinearGradient(sweep2, 0, sweep2 + 54, 0);
-    sg2.addColorStop(0, "rgba(255,79,216,0.22)");
-    sg2.addColorStop(1, "rgba(255,79,216,0)");
-    ctx.fillStyle = sg2;
-    ctx.fillRect(sweep2, 0, 54, H);
-
-    // Advance shockwaves
-    for (var wi = waves.length - 1; wi >= 0; wi--) {
-      waves[wi].r += waves[wi].spd;
-      if (waves[wi].r > waves[wi].max) waves.splice(wi, 1);
-    }
-
-    var sp = sunPos();
-    var pw = Math.max(2, Math.floor(cellW) - 1.4);
-    var ph = Math.max(2, Math.floor(cellH) - 1.4);
-
-    // Draw all 1,415 real-Earth pixels with independent fade, independent blink & wave illumination
-    for (var i = 0; i < PX.length; i++) {
-      var pt = PX[i];
-      var elev = isDay(pt.lon, pt.lat, sp[0], sp[1]);
-      var nearSweep = Math.abs(pt.px - sweepX) < 20;
-      var nearSweep2 = Math.abs(pt.px - sweep2) < 12;
-      var onWave = false, waveCol = "#00f5ff";
-      for (var wj = 0; wj < waves.length; wj++) {
-        var wv = waves[wj];
-        if (Math.abs(Math.hypot(pt.px - wv.x, pt.py - wv.y) - wv.r) < 12) { onWave = true; waveCol = wv.col; break; }
-      }
-      var fade = 0.08 + 0.92 * (0.5 + 0.5 * Math.sin(tick * pt.spd + pt.ph));
-      var blink = ((tick + pt.bOff) % pt.bPer) < 5;
-
-      if (onWave) {
-        ctx.fillStyle = pt.ch === "@" ? "#ffffff" : waveCol;
-      } else if (blink) {
-        ctx.fillStyle = pt.pink ? "#ff4fd8" : (elev > 0 ? "#ffffff" : "#86efac");
-      } else if (nearSweep) {
-        ctx.fillStyle = pt.ch === "@" ? "#bbf7d0" : "rgba(74,222,128," + (0.45 + 0.55 * fade).toFixed(2) + ")";
-      } else if (nearSweep2) {
-        ctx.fillStyle = "rgba(255,79,216," + (0.35 + 0.55 * fade).toFixed(2) + ")";
-      } else if (Math.abs(elev) < 0.08) {
-        ctx.fillStyle = pt.ch === "@"
-          ? ("rgba(244,114,182," + (0.20 + 0.80 * fade).toFixed(2) + ")")
-          : ("rgba(167,139,250," + (0.14 + 0.72 * fade).toFixed(2) + ")");
-      } else if (elev > 0) {
-        ctx.fillStyle = pt.ch === "@"
-          ? ("rgba(34,211,238," + (0.18 + 0.82 * fade).toFixed(2) + ")")
-          : ("rgba(0,210,255," + (0.08 + 0.62 * fade).toFixed(2) + ")");
-      } else {
-        ctx.fillStyle = pt.ch === "@"
-          ? ("rgba(16,185,129," + (0.16 + 0.84 * fade).toFixed(2) + ")")
-          : ("rgba(16,185,129," + (0.06 + 0.52 * fade).toFixed(2) + ")");
-      }
-      var bScale = (onWave || blink) ? 1.24 : (0.84 + 0.24 * fade);
-      ctx.fillRect(Math.round(pt.px) + 0.5, Math.round(pt.py) + 0.5, pw * bScale, ph * bScale);
-    }
-
-    // Additive neon glow pass for shockwaves, satellites, jets, arcs & pings
-    ctx.save();
-    ctx.globalCompositeOperation = "lighter";
-
-    // Draw expanding shockwave rings
-    for (var wk = 0; wk < waves.length; wk++) {
-      var ww = waves[wk], wa = Math.max(0, 1 - ww.r / ww.max);
-      ctx.strokeStyle = ww.col;
-      ctx.globalAlpha = wa * 0.5;
-      ctx.lineWidth = 1.8;
-      ctx.beginPath(); ctx.arc(ww.x, ww.y, ww.r, 0, Math.PI * 2); ctx.stroke();
-    }
-    ctx.globalAlpha = 1;
-
-    // Dual Satellite Orbital Sine Tracks (ISS + NOAA-20)
-    var SATS = [
-      { name: "ISS", inc: 51.6, spd: 0.48, ph: 0.0, col: "#ff4fd8" },
-      { name: "SAT-2", inc: 64.0, spd: -0.34, ph: 2.1, col: "#38bdf8" }
-    ];
-    for (var si = 0; si < SATS.length; si++) {
-      var sat = SATS[si];
-      ctx.strokeStyle = sat.col;
-      ctx.globalAlpha = 0.24;
-      ctx.lineWidth = 1.1;
-      ctx.setLineDash([4, 4]);
-      ctx.beginPath();
-      for (var ox = 0; ox <= W; ox += 10) {
-        var olon = (ox / W) * 360 - 180;
-        var olat = sat.inc * Math.sin(((olon + 180) / 360) * Math.PI * 2 + sat.ph + tick * 0.0012);
-        var op = toXY(olon, olat);
-        if (ox === 0) ctx.moveTo(op[0], op[1]); else ctx.lineTo(op[0], op[1]);
-      }
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.globalAlpha = 1;
-      var sLon = (((tick * sat.spd + si * 140) % 360) + 540) % 360 - 180;
-      var sLat = sat.inc * Math.sin(((sLon + 180) / 360) * Math.PI * 2 + sat.ph + tick * 0.0012);
-      var satP = toXY(sLon, sLat);
-      ctx.strokeStyle = sat.col;
-      ctx.globalAlpha = 0.35;
-      ctx.beginPath(); ctx.arc(satP[0], satP[1], 10 + globalBreath * 4, 0, Math.PI * 2); ctx.stroke();
-      ctx.globalAlpha = 1;
-      ctx.fillStyle = "#ffffff";
-      ctx.beginPath(); ctx.arc(satP[0], satP[1], 2.5, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = sat.col;
-      ctx.font = "bold 9px ui-monospace,monospace";
-      ctx.fillText(sat.name, satP[0] + 6, satP[1] + 3);
-    }
-
-    // Mini glowing aircraft blips with short trails
-    for (var ji = 0; ji < jets.length; ji++) {
-      var jt = jets[ji];
-      jt.t += jt.dir * jt.spd;
-      if (jt.t > 1) { jt.t = 1; jt.dir = -1; }
-      if (jt.t < 0) { jt.t = 0; jt.dir = 1; }
-      var jp1 = toXY(jt.a[0], jt.a[1]), jp2 = toXY(jt.b[0], jt.b[1]);
-      var jx = jp1[0] + (jp2[0] - jp1[0]) * jt.t;
-      var jy = jp1[1] + (jp2[1] - jp1[1]) * jt.t - Math.sin(jt.t * Math.PI) * 14;
-      var jx0 = jp1[0] + (jp2[0] - jp1[0]) * Math.max(0, Math.min(1, jt.t - jt.dir * 0.05));
-      var jy0 = jp1[1] + (jp2[1] - jp1[1]) * Math.max(0, Math.min(1, jt.t - jt.dir * 0.05)) - Math.sin(Math.max(0, Math.min(1, jt.t - jt.dir * 0.05)) * Math.PI) * 14;
-      ctx.strokeStyle = "rgba(0,245,255,0.45)";
-      ctx.lineWidth = 1.2;
-      ctx.beginPath(); ctx.moveTo(jx0, jy0); ctx.lineTo(jx, jy); ctx.stroke();
-      ctx.fillStyle = "#e0f2fe";
-      ctx.fillRect(Math.round(jx) - 1, Math.round(jy) - 1, 2.5, 2.5);
-    }
-
-    // Cyber telemetry plasma arcs with 7-segment comet tails
-    for (var p = 0; p < packets.length; p++) {
-      var pk = packets[p];
-      pk.t += pk.spd;
-      if (pk.t >= 1) {
-        var ep = toXY(pk.b[0], pk.b[1]);
-        pings.push({ x: ep[0], y: ep[1], r: 2, col: pk.col, lbl: pk.b[2] });
-        var na = pk.b, nb = NODES[Math.floor(Math.random() * NODES.length)];
-        if (nb === na) nb = NODES[(p + 4) % NODES.length];
-        pk.a = na; pk.b = nb; pk.t = 0;
-      }
-      var p1 = toXY(pk.a[0], pk.a[1]), p2 = toXY(pk.b[0], pk.b[1]);
-      var mx = (p1[0] + p2[0]) / 2, my = Math.min(p1[1], p2[1]) - 24;
-      ctx.strokeStyle = pk.col;
-      ctx.globalAlpha = 0.16;
-      ctx.lineWidth = 1.1;
-      ctx.beginPath(); ctx.moveTo(p1[0], p1[1]); ctx.quadraticCurveTo(mx, my, p2[0], p2[1]); ctx.stroke();
-
-      for (var s = 0; s < 7; s++) {
-        var u = Math.max(0, pk.t - s * 0.024), iu = 1 - u;
-        var bx = iu * iu * p1[0] + 2 * iu * u * mx + u * u * p2[0];
-        var by = iu * iu * p1[1] + 2 * iu * u * my + u * u * p2[1];
-        ctx.fillStyle = s === 0 ? "#ffffff" : pk.col;
-        ctx.globalAlpha = 1 - s * 0.14;
-        ctx.beginPath(); ctx.arc(bx, by, s === 0 ? 2.8 : 1.8, 0, Math.PI * 2); ctx.fill();
-      }
-      ctx.globalAlpha = 1;
-    }
-
-    // Dual-ring sonar node pings + callsign flash
-    for (var g = pings.length - 1; g >= 0; g--) {
-      var pg = pings[g];
-      pg.r += 0.9;
-      if (pg.r > 24) { pings.splice(g, 1); continue; }
-      var al = 1 - pg.r / 24;
-      ctx.strokeStyle = pg.col;
-      ctx.lineWidth = 1.5;
-      ctx.globalAlpha = al;
-      ctx.beginPath(); ctx.arc(pg.x, pg.y, pg.r, 0, Math.PI * 2); ctx.stroke();
-      if (pg.r > 6) {
-        ctx.globalAlpha = al * 0.55;
-        ctx.beginPath(); ctx.arc(pg.x, pg.y, pg.r * 0.55, 0, Math.PI * 2); ctx.stroke();
-      }
-      if (pg.r < 16) {
-        ctx.globalAlpha = al;
-        ctx.fillStyle = "#ffffff";
-        ctx.font = "bold 10px ui-monospace,monospace";
-        ctx.fillText(pg.lbl, pg.x + 8, pg.y - 4);
-      }
-      ctx.globalAlpha = 1;
-    }
-
-    ctx.restore();
-
-    // Counter-rotating Tactical HUD Target-Lock Reticle synced to live 3D globe center
-    var tx = Math.round(tp0[0]), ty = Math.round(tp0[1]);
-    ctx.strokeStyle = "rgba(74,222,128,0.38)";
-    ctx.lineWidth = 1;
-    ctx.setLineDash([3, 3]);
-    ctx.beginPath(); ctx.moveTo(tx, 0); ctx.lineTo(tx, H); ctx.moveTo(0, ty); ctx.lineTo(W, ty); ctx.stroke();
-    ctx.setLineDash([]);
-
-    // Rotating outer segmented cyan ring
-    var rotA = tick * 0.04;
-    ctx.strokeStyle = "rgba(0,245,255,0.75)";
-    ctx.lineWidth = 1.4;
-    for (var q = 0; q < 4; q++) {
-      var a0 = rotA + q * (Math.PI / 2) + 0.25;
-      ctx.beginPath(); ctx.arc(tx, ty, 14 + globalBreath * 2, a0, a0 + 0.95); ctx.stroke();
-    }
-    // Breathing green tactical [ + ] brackets
-    var br = 8.5 + globalBreath * 2.2;
-    ctx.strokeStyle = "#4ade80";
-    ctx.lineWidth = 1.7;
-    ctx.beginPath();
-    ctx.moveTo(tx - br, ty - br + 4); ctx.lineTo(tx - br, ty - br); ctx.lineTo(tx - br + 4, ty - br);
-    ctx.moveTo(tx + br - 4, ty - br); ctx.lineTo(tx + br, ty - br); ctx.lineTo(tx + br, ty - br + 4);
-    ctx.moveTo(tx - br, ty + br - 4); ctx.lineTo(tx - br, ty + br); ctx.lineTo(tx - br + 4, ty + br);
-    ctx.moveTo(tx + br - 4, ty + br); ctx.lineTo(tx + br, ty + br); ctx.lineTo(tx + br, ty + br - 4);
-    ctx.stroke();
-    ctx.fillStyle = "#ff4fd8";
-    ctx.beginPath(); ctx.arc(tx, ty, 2.5, 0, Math.PI * 2); ctx.fill();
-
-    // Live dual-channel EKG + micro-spectrum ribbon along bottom edge
-    ctx.save();
-    ctx.strokeStyle = "rgba(0,245,255,0.34)";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (var sx = 0; sx <= W; sx += 6) {
-      var sy = H - 8 - Math.abs(Math.sin(sx * 0.09 + tick * 0.12) * Math.cos(sx * 0.03 - tick * 0.05)) * 7;
-      if (sx === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
-    }
-    ctx.stroke();
-
-    ctx.strokeStyle = "rgba(74,222,128,0.82)";
-    ctx.shadowColor = "#4ade80";
-    ctx.shadowBlur = 7;
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    var baseY = H - 10;
-    for (var ex = 0; ex <= W; ex += 4) {
-      var ph = ((ex + tick * 3.8) % 156) / 156;
-      var spike = 0;
-      if (ph > 0.42 && ph < 0.47) spike = -4;
-      else if (ph >= 0.47 && ph < 0.51) spike = 9;
-      else if (ph >= 0.51 && ph < 0.55) spike = -14;
-      else if (ph >= 0.55 && ph < 0.59) spike = 6;
-      else if (ph >= 0.59 && ph < 0.65) spike = -3 * Math.sin((ph - 0.59) * 52);
-      var ey = baseY + spike * (0.75 + 0.25 * globalBreath) + Math.sin(ex * 0.08 + tick * 0.09) * 1.1;
-      if (ex === 0) ctx.moveTo(ex, ey); else ctx.lineTo(ex, ey);
-    }
-    ctx.stroke();
-    ctx.restore();
-
-    // Micro hex telemetry overlay in top-left/top-right corners of canvas
-    ctx.fillStyle = "rgba(0,245,255,0.45)";
-    ctx.font = "bold 9px ui-monospace,monospace";
-    ctx.fillText("GRID:104x42", 8, 12);
-    ctx.fillText("0x" + ((tick * 137) & 0xFFFF).toString(16).toUpperCase().padStart(4, "0"), W - 46, 12);
-
-    if (tick % 24 === 0 && pktEl) {
-      var kps = (84 + Math.sin(tick * 0.04) * 22 + Math.random() * 11).toFixed(1);
-      pktEl.innerHTML = "PKT " + kps + 'k/s<i class="ts-pixcur"></i>';
-      if (nodeEl) {
-        var near = NODES[0], best = 1e9;
-        for (var k = 0; k < NODES.length; k++) {
-          var d = Math.hypot(NODES[k][0] - ll0[1], NODES[k][1] - ll0[0]);
-          if (d < best) { best = d; near = NODES[k]; }
-        }
-        nodeEl.textContent = "LOCK:" + near[2];
-      }
-    }
     requestAnimationFrame(frame);
+    if (document.hidden || (mapBrand && mapBrand.classList.contains("collapsed")) || (mapCoarse && (++mapSkip & 1))) return;
+    tick++;
+    var now = performance.now();
+    if (window._wpMini && now - dataAt > 1000) { try { data = window._wpMini(); } catch (e) {} dataAt = now; if (data && data.land && !dots) dots = buildDots(data.land); if (data && data.pop && !lights) lights = buildLights(data.pop); }
+    // background and graticule
+    var bg = ctx.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, "#020713"); bg.addColorStop(1, "#030a18"); ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = "rgba(0,245,255,0.06)"; ctx.lineWidth = 1;
+    for (var gl = -150; gl <= 150; gl += 30) { ctx.beginPath(); ctx.moveTo(X(gl), 0); ctx.lineTo(X(gl), H); ctx.stroke(); }
+    for (var gt = -60; gt <= 60; gt += 30) { ctx.beginPath(); ctx.moveTo(0, Y(gt)); ctx.lineTo(W, Y(gt)); ctx.stroke(); }
+    var sun = data && data.sun, sLon = sun ? sun[0] : 0, sDec = sun ? sun[1] : 0;
+    function elev(lon, lat) { return Math.sin(lat * D2R) * Math.sin(sDec * D2R) + Math.cos(lat * D2R) * Math.cos(sDec * D2R) * Math.cos((lon - sLon) * D2R); }
+    // land: lit cyan by day, deep teal by night, a violet glow along dawn and dusk
+    if (dots) for (var i = 0; i < dots.length; i++) {
+      var d = dots[i], e = sun ? elev(d[2], d[3]) : 0.5, tw = 0.85 + 0.15 * Math.sin(tick * 0.03 + d[4] * 20), col, rr = 1.25;
+      if (Math.abs(e) < 0.09) col = "rgba(190,150,255," + (0.75 * tw).toFixed(2) + ")";
+      else if (e > 0) col = "rgba(80,230,255," + ((0.55 + 0.4 * Math.min(1, e * 2)) * tw).toFixed(2) + ")";
+      else col = "rgba(20,120,140," + (0.5 * tw).toFixed(2) + ")";
+      ctx.fillStyle = col; ctx.beginPath(); ctx.arc(d[0], d[1], rr, 0, 6.2832); ctx.fill();
+    }
+    ctx.save(); ctx.globalCompositeOperation = "lighter";
+    // city lights on the night side
+    if (lights && sun) for (var li = 0; li < lights.length; li++) { var lt = lights[li], lon = (lt[0] / W) * 360 - 180, lat = LAT_MAX - (lt[1] / H) * (LAT_MAX - LAT_MIN);
+      if (elev(lon, lat) < -0.04) { ctx.fillStyle = "rgba(255,196,90," + (0.25 + 0.55 * lt[2]).toFixed(2) + ")"; ctx.fillRect(lt[0] - 0.8, lt[1] - 0.8, 1.6 + lt[2], 1.6 + lt[2]); } }
+    // the day/night line: where the sun is on the horizon
+    if (sun && Math.abs(sDec) > 0.2) { ctx.strokeStyle = "rgba(200,160,255,0.55)"; ctx.lineWidth = 1.2; ctx.shadowColor = "#b48cff"; ctx.shadowBlur = 6; ctx.beginPath();
+      for (var tx = 0; tx <= W; tx += 3) { var tl = (tx / W) * 360 - 180, tlat = Math.atan(-Math.cos((tl - sLon) * D2R) / Math.tan(sDec * D2R)) / D2R; if (tx === 0) ctx.moveTo(tx, Y(tlat)); else ctx.lineTo(tx, Y(tlat)); }
+      ctx.stroke(); ctx.shadowBlur = 0; }
+    // air traffic: a warm haze of dots
+    if (data && data.planes) { ctx.fillStyle = "rgba(255,190,80,0.32)"; for (var pi = 0; pi < data.planes.length; pi++) { var pp = data.planes[pi]; ctx.fillRect(X(pp[0]) - 0.6, Y(pp[1]) - 0.6, 1.3, 1.3); } }
+    // storms: small turning spirals
+    if (data && data.storms) for (var si = 0; si < data.storms.length; si++) { var st = data.storms[si]; if (!/storm/i.test(st[2])) continue; var sx = X(st[0]), sy = Y(st[1]), a0 = (still ? 0 : tick * 0.06);
+      ctx.strokeStyle = "rgba(255,150,60,0.85)"; ctx.lineWidth = 1.3; for (var arm = 0; arm < 2; arm++) { ctx.beginPath(); ctx.arc(sx, sy, 5, a0 + arm * Math.PI, a0 + arm * Math.PI + 2.2); ctx.stroke(); } }
+    // earthquakes in the last day: red rings, bigger for stronger, the newest pulsing
+    if (data && data.quakes) { var newest = 0; for (var qi = 0; qi < data.quakes.length; qi++) newest = Math.max(newest, data.quakes[qi][3]);
+      for (var qj = 0; qj < data.quakes.length; qj++) { var q = data.quakes[qj], qx = X(q[0]), qy = Y(q[1]), m = q[2]; if (m < 2.5) continue;
+        var age = (Date.now() - q[3]) / 3.6e6, base = 1 + (m - 2.5) * 1.1, pul = still ? 0 : (tick * 0.04 + qj * 0.37) % 1;
+        ctx.fillStyle = "rgba(255,70,60," + Math.max(0.25, 0.9 - age / 30).toFixed(2) + ")"; ctx.beginPath(); ctx.arc(qx, qy, 1.2 + base * 0.35, 0, 6.2832); ctx.fill();
+        if (m >= 4.5 || q[3] === newest) { ctx.strokeStyle = "rgba(255,80,60," + (0.8 * (1 - pul)).toFixed(2) + ")"; ctx.lineWidth = 1.1; ctx.beginPath(); ctx.arc(qx, qy, base + pul * (6 + m * 2), 0, 6.2832); ctx.stroke(); } } }
+    // the ISS: its next lap ahead in gold, the station a bright dot
+    if (data && data.issTrack) { ctx.strokeStyle = "rgba(255,215,130,0.55)"; ctx.lineWidth = 1; ctx.setLineDash([3, 3]); ctx.beginPath(); var px0 = null;
+      for (var ti = 0; ti < data.issTrack.length; ti++) { var tp = data.issTrack[ti], txx = X(tp[0]), tyy = Y(tp[1]); if (px0 === null || Math.abs(txx - px0) > W / 2) ctx.moveTo(txx, tyy); else ctx.lineTo(txx, tyy); px0 = txx; }
+      ctx.stroke(); ctx.setLineDash([]); }
+    if (data && data.iss) { var ix = X(data.iss[0]), iy = Y(data.iss[1]); ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(ix, iy, 2.4, 0, 6.2832); ctx.fill();
+      ctx.strokeStyle = "rgba(255,226,154,0.7)"; ctx.beginPath(); ctx.arc(ix, iy, 5 + (still ? 0 : Math.sin(tick * 0.1) * 1.5), 0, 6.2832); ctx.stroke(); ctx.fillStyle = "#ffe29a"; ctx.font = "bold 9px ui-monospace,monospace"; ctx.fillText("ISS", ix + 7, iy + 3); }
+    // the globe's field of view
+    var rhoDeg = data && data.cam ? Math.acos(Math.min(1, 1 / Math.max(1.01, data.cam.dist))) / D2R : 90;
+    if (data && data.cam && data.cam.planet === "earth" && rhoDeg > 42) {          // zoomed out the view takes in half the planet: a soft glow round its centre
+      var gx0 = X(data.cam.lon), gy0 = Y(data.cam.lat), gr = rhoDeg / 360 * W, gg = ctx.createRadialGradient(gx0, gy0, 2, gx0, gy0, gr);
+      gg.addColorStop(0, "rgba(0,245,255,0.20)"); gg.addColorStop(0.7, "rgba(0,245,255,0.05)"); gg.addColorStop(1, "rgba(0,245,255,0)"); ctx.fillStyle = gg; ctx.fillRect(gx0 - gr, gy0 - gr, gr * 2, gr * 2);
+      ctx.strokeStyle = "rgba(0,245,255,0.9)"; ctx.lineWidth = 1.3; var b2 = 6; ctx.beginPath();
+      ctx.moveTo(gx0 - b2, gy0 - b2 + 3); ctx.lineTo(gx0 - b2, gy0 - b2); ctx.lineTo(gx0 - b2 + 3, gy0 - b2); ctx.moveTo(gx0 + b2 - 3, gy0 - b2); ctx.lineTo(gx0 + b2, gy0 - b2); ctx.lineTo(gx0 + b2, gy0 - b2 + 3);
+      ctx.moveTo(gx0 - b2, gy0 + b2 - 3); ctx.lineTo(gx0 - b2, gy0 + b2); ctx.lineTo(gx0 - b2 + 3, gy0 + b2); ctx.moveTo(gx0 + b2 - 3, gy0 + b2); ctx.lineTo(gx0 + b2, gy0 + b2); ctx.lineTo(gx0 + b2, gy0 + b2 - 3); ctx.stroke();
+      ctx.fillStyle = "#00f5ff"; ctx.beginPath(); ctx.arc(gx0, gy0, 1.8, 0, 6.2832); ctx.fill(); }
+    else if (data && data.cam && data.cam.planet === "earth") { var fp = footprint(data.cam.lat, data.cam.lon, data.cam.dist);
+      ctx.strokeStyle = "rgba(0,245,255,0.9)"; ctx.lineWidth = 1.4; ctx.shadowColor = "#00f5ff"; ctx.shadowBlur = 8;
+      for (var fs = 0; fs < fp.length; fs++) { ctx.beginPath(); for (var fk = 0; fk < fp[fs].length; fk++) { if (fk === 0) ctx.moveTo(fp[fs][fk][0], fp[fs][fk][1]); else ctx.lineTo(fp[fs][fk][0], fp[fs][fk][1]); } ctx.stroke(); }
+      ctx.shadowBlur = 0; var cx = X(data.cam.lon), cy = Y(data.cam.lat); ctx.fillStyle = "#00f5ff"; ctx.beginPath(); ctx.arc(cx, cy, 1.8, 0, 6.2832); ctx.fill(); }
+    // clicks: rings where the globe was sent
+    for (var wi = waves.length - 1; wi >= 0; wi--) { var wv = waves[wi]; wv.r += 2.2; if (wv.r > wv.max) { waves.splice(wi, 1); continue; } ctx.strokeStyle = "rgba(" + wv.col + "," + (1 - wv.r / wv.max).toFixed(2) + ")"; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.arc(wv.x, wv.y, wv.r, 0, 6.2832); ctx.stroke(); }
+    // a slow radar sweep
+    if (!still) { var swx = (tick * 1.2) % (W + 80) - 40, sg = ctx.createLinearGradient(swx - 60, 0, swx, 0); sg.addColorStop(0, "rgba(0,245,255,0)"); sg.addColorStop(1, "rgba(0,245,255,0.10)"); ctx.fillStyle = sg; ctx.fillRect(swx - 60, 0, 60, H); }
+    ctx.restore();
+    // scanlines
+    ctx.fillStyle = "rgba(0,0,0,0.16)"; for (var sl = 0; sl < H; sl += 3) ctx.fillRect(0, sl, W, 1);
+    // corner read-outs: real counts
+    ctx.font = "bold 9px ui-monospace,monospace"; ctx.fillStyle = "rgba(0,245,255,0.6)";
+    if (data) ctx.fillText((data.nPlanes ? data.nPlanes.toLocaleString("en-US") + " AC" : "AC --") + "  ·  " + (data.quakes ? data.quakes.length + " EQ" : "EQ --"), 8, 12);
+    if (tick % 30 === 0) {
+      if (pktEl && data) pktEl.innerHTML = "TRK " + (data.nPlanes || 0).toLocaleString("en-US") + '<i class="ts-pixcur"></i>';
+      if (nodeEl && data && data.cam) { var near = NODES[0], best = 1e9; for (var k = 0; k < NODES.length; k++) { var dd = Math.hypot(NODES[k][0] - data.cam.lon, NODES[k][1] - data.cam.lat); if (dd < best) { best = dd; near = NODES[k]; } } nodeEl.textContent = "LOCK:" + near[2]; }
+    }
   }
   requestAnimationFrame(frame);
 })();
+
 
 // phones: when the open panels cover most of the screen, tell the globe (viz/world-pulse.js reads window._tsCovered)
 // so it redraws a quarter as often behind them
