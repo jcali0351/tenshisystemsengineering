@@ -256,6 +256,8 @@ chmod 755 /usr/local/bin/tenshi-deploy
 git config --system --get-all safe.directory | grep -qx "$APP" || git config --system --add safe.directory "$APP"
 chmod 644 /etc/gitconfig
 echo "*/5 * * * * root /usr/local/bin/tenshi-deploy" > /etc/cron.d/tenshi-deploy
+# World Pulse: the world aircraft snapshot the globe reads (/data/live/planes.json), every four minutes
+echo "*/4 * * * * tenshi flock -n /tmp/tenshi-planes.lock /usr/bin/python3 /srv/tenshi/app/tools/server/globe_planes.py /srv/tenshi/app/data/live 2>&1 | logger -t tenshi-planes" > /etc/cron.d/tenshi-planes
 
 echo "== 12. Start everything"
 systemctl daemon-reload

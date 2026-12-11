@@ -60,6 +60,14 @@ Get-Content tools\server\setup.sh | ssh -i $HOME\.ssh\tenshi_vps root@<server-ip
 It's safe to run again on the live server: it updates packages and settings and leaves the CMS data and the existing admin
 account alone. Restore CMS data from a backup into `/srv/tenshi/data` before starting the service on a new server.
 
+## World Pulse aircraft snapshot
+
+`/etc/cron.d/tenshi-planes` runs `tools/server/globe_planes.py` every four minutes as the `tenshi` user. It asks
+adsb.lol for the aircraft around about 85 busy airspaces and ocean crossings (gently, one request at a time) and writes
+`data/live/planes.json` beside the site, which the homepage globe reads. The folder is in `.gitignore`, so deploys leave
+it alone. Its output goes to the system log: `journalctl -t tenshi-planes -n 20`. The GitHub Actions copy
+(`.github/workflows/globe-live.yml`) is only the fallback now.
+
 ## Changing the web server config (Caddy)
 
 The config is `tools/server/Caddyfile.template` (setup.sh writes it on a new server). To apply a change to the

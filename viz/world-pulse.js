@@ -765,27 +765,41 @@
   const HUBS = [[40.7, -74, "New York"], [41.9, -87.6, "Chicago"], [33.7, -84.4, "Atlanta"], [32.9, -97, "Dallas"], [39.8, -104.7, "Denver"], [34, -118.3, "Los Angeles"], [37.6, -122.3, "San Francisco"], [47.5, -122.3, "Seattle"], [25.8, -80.3, "Miami"], [43.7, -79.6, "Toronto"], [19.4, -99.1, "Mexico City"], [-23.5, -46.6, "São Paulo"], [4.7, -74.1, "Bogotá"], [51.5, -0.3, "London"], [49, 2.5, "Paris"], [50, 8.6, "Frankfurt"], [40.5, -3.6, "Madrid"], [41.8, 12.3, "Rome"], [41.2, 28.8, "Istanbul"], [25.2, 55.4, "Dubai"], [25.3, 51.6, "Doha"], [28.6, 77.1, "Delhi"], [19.1, 72.9, "Mumbai"], [1.4, 104, "Singapore"], [13.7, 100.7, "Bangkok"], [22.3, 113.9, "Hong Kong"], [31.1, 121.8, "Shanghai"], [40.1, 116.6, "Beijing"], [35.6, 139.8, "Tokyo"], [37.5, 126.4, "Seoul"], [-33.9, 151.2, "Sydney"], [-26.1, 28.2, "Johannesburg"], [30.1, 31.4, "Cairo"], [52.3, 4.8, "Amsterdam"], [55.6, 12.6, "Copenhagen"], [59.6, 17.9, "Stockholm"],
     [29.9, -95.3, "Houston"], [33.4, -112, "Phoenix"], [44.9, -93.2, "Minneapolis"], [45.5, -73.7, "Montreal"], [49.2, -123.2, "Vancouver"], [61.2, -150, "Anchorage"], [21.3, -157.9, "Honolulu"], [9, -79.4, "Panama City"], [-12, -77.1, "Lima"], [-33.4, -70.8, "Santiago"], [-34.8, -58.5, "Buenos Aires"], [53.4, -6.3, "Dublin"], [38.8, -9.1, "Lisbon"], [48.1, 16.6, "Vienna"], [52.2, 21, "Warsaw"], [37.9, 23.9, "Athens"], [24.9, 46.7, "Riyadh"], [6.6, 3.3, "Lagos"], [-1.3, 36.9, "Nairobi"], [9, 38.8, "Addis Ababa"], [13, 80.2, "Chennai"], [3.1, 101.6, "Kuala Lumpur"], [-6.1, 106.7, "Jakarta"], [14.5, 121, "Manila"], [25.1, 121.2, "Taipei"], [-37.7, 144.8, "Melbourne"], [-37, 174.8, "Auckland"]];
   const HUBV = HUBS.map((h) => ll(h[1], h[0]));
-  let hubI = 0, planeFails = 0, planeOk = false, flip = false, planeSnap = false;
-  // adsb.lol does not answer web pages (no cross-origin header), so the direct way below normally fails at once. The
-  // page then reads the snapshot a GitHub workflow publishes every five minutes (tools/globe-planes.mjs) and carries
-  // each aircraft forward along its course from the moment it was seen. Honest label: delayed, with the time.
-  const SNAP = "https://raw.githubusercontent.com/jcali0351/tenshisystemsengineering/globe-live/planes.json";
+  let hubI = 0, planeFails = 0, flip = false, planeSnap = false, snapAt = "", snapPts = 0, liveAt = -1e9;
+  // Planes come two ways. The server builds a world snapshot every four minutes (tools/server/globe_planes.py writes
+  // /data/live/planes.json; the GitHub Actions copy is the fallback) and the page carries each aircraft forward along its
+  // course from the moment it was seen. On top of that, the part of the world in view is asked for live through this
+  // site's /api/adsb proxy every few seconds, backing off when the feed says slow down (every visitor's request leaves
+  // from the same server, so it must stay gentle). What you look at is live; the rest is a few minutes old, and says so.
+  const SNAPS = ["/data/live/planes.json", "https://raw.githubusercontent.com/jcali0351/tenshisystemsengineering/globe-live/planes.json"];
+  async function getSnapshot() {
+    for (const u of SNAPS) {
+      try { const r = await fetch(u + "?_=" + Math.floor(Date.now() / 60000), { signal: AbortSignal.timeout(25000) }); if (!r.ok) continue;
+        const j = await r.json(); if ((Date.now() - Date.parse(j.at)) / 1000 < 1800) return j; } catch (e) {}
+    }
+    return null;
+  }
+  function planeStatus() {
+    const live = now() - liveAt < 40, at = snapAt.slice(11, 16);
+    if (snapAt) L.planes.status(live ? "live" : "delay", live ? `live around your view, the rest seen at ${at} UTC and carried forward along each course · adsb.lol · a large sample, not every flight`
+      : `seen at ${at} UTC and carried forward along each course · adsb.lol · ${snapPts} busy airspaces, so a large sample, not every flight`);
+    else if (live) L.planes.status("live", `adsb.lol · around your view and the busiest air hubs in turn, so a sample, not every flight`);
+  }
   async function pollSnapshot() {
     if (!L.planes.on || document.hidden) return setTimeout(pollSnapshot, 3000);
-    try {
-      const r = await fetch(SNAP + "?_=" + Math.floor(Date.now() / 120000), { signal: AbortSignal.timeout(25000) }); if (!r.ok) throw new Error(r.status);
-      const j = await r.json(), t = now(), age0 = (Date.now() - Date.parse(j.at)) / 1000;
-      if (!(age0 < 1800)) throw new Error("old");
-      planes.map.clear(); let n = 0;
+    const j = await getSnapshot();
+    if (j) {
+      const t = now(), age0 = (Date.now() - Date.parse(j.at)) / 1000; let n = 0;
       for (const [lon, lat, trk, gs, alt, flight, type, dt, hex, reg] of j.ac) {
         const age = age0 + dt; if (alt < 6000 && age > 240) continue;            // a low aircraft has probably landed or turned by now
+        const key = hex || "s" + n++, cur = planes.map.get(key); if (cur && !cur.snap && t - cur.seen < 60) continue;   // seen live just now: keep that
         const sp = gs * 0.5144 / EARTH, d = heading(lon, lat, trk), p0 = ll(lon, lat), p = norm([p0[0] + d[0] * sp * age, p0[1] + d[1] * sp * age, p0[2] + d[2] * sp * age]);
-        planes.map.set("s" + n++, { p, v: [d[0] * sp, d[1] * sp, d[2] * sp], t0: t, alt: 0.003 + Math.min(alt, 45000) / 45000 * 0.011, seen: t, title: flight || "Aircraft", sub: `${type || "Aircraft"} · ${alt.toLocaleString("en-US")} ft · ${gs} kt`, info: { hex, reg, type } });
+        planes.map.set(key, { p, v: [d[0] * sp, d[1] * sp, d[2] * sp], t0: t, alt: 0.003 + Math.min(alt, 45000) / 45000 * 0.011, seen: t, snap: true, title: flight || "Aircraft", sub: `${type || "Aircraft"} · ${alt.toLocaleString("en-US")} ft · ${gs} kt`, info: { hex, reg, type } });
       }
-      planes.dirty = true; L.planes.count(planes.map.size);
-      L.planes.status("delay", `seen at ${j.at.slice(11, 16)} UTC and carried forward along each course · adsb.lol · ${j.points} busy airspaces, so a large sample, not every flight`);
-    } catch (e) { if (!planes.map.size) L.planes.status("off", "the aircraft snapshot is not being published yet, or is more than 30 minutes old"); }
-    setTimeout(pollSnapshot, 100000);
+      for (const [k, m] of planes.map) if (m.snap && m.seen < t) planes.map.delete(k);   // gone from the newer snapshot
+      planeSnap = true; snapAt = j.at; snapPts = j.points; planes.dirty = true; L.planes.count(planes.map.size); planeStatus();
+    } else if (!planes.map.size) L.planes.status("off", "the aircraft snapshot is not reachable right now, or is more than 30 minutes old");
+    setTimeout(pollSnapshot, j ? 60000 : 30000);
   }
   function takePlanes(j, t) {
     for (const a of j.ac || j.aircraft || []) {
@@ -798,21 +812,20 @@
   }
   async function pollPlanes() {
     if (!L.planes.on || document.hidden) return setTimeout(pollPlanes, 3000);
-    flip = !flip; const [lat, lon] = flip && !EMBED ? [cam.lat, ((cam.lon + 540) % 360) - 180] : HUBS[hubI++ % HUBS.length];
+    if (planeSnap && me.on) return setTimeout(pollPlanes, 6000);   // "Above me" centres the view on the visitor: ask nothing then, the snapshot has it
+    // the view first; while there is no snapshot, the busiest hubs in turn too
+    flip = !flip; const [lat, lon] = (flip || planeSnap) && !EMBED ? [cam.lat, ((cam.lon + 540) % 360) - 180] : HUBS[hubI++ % HUBS.length];
     try {
       const r = await fetch(`/api/adsb/v2/lat/${lat.toFixed(2)}/lon/${lon.toFixed(2)}/dist/250`, { signal: AbortSignal.timeout(12000) });
       if (!r.ok) throw new Error(r.status);
       const j = await r.json(), t = now();
-      takePlanes(j, t);
-      planeOk = true; planeFails = 0; planes.dirty = true;
+      takePlanes(j, t); liveAt = t; planeFails = 0; planes.dirty = true;
     } catch (e) { planeFails++; }
-    if (!planeOk && planeFails >= 2) { planeSnap = true; return pollSnapshot(); }      // no answer for a web page: use the snapshot from here on
-    const t = now(); for (const [k, m] of planes.map) if (t - m.seen > 330) { planes.map.delete(k); planes.dirty = true; }
-    L.planes.count(planes.map.size);
-    if (planeOk && planeFails < 4) L.planes.status("live", `adsb.lol · sweeping ${HUBS.length} air hubs in turn, so this is a sample, not every flight`);
-    else if (planeFails >= 3) L.planes.status("off", "live feed not reachable from this browser right now");
-    setTimeout(pollPlanes, planeFails >= 3 ? 30000 : EMBED ? 5000 : 2200);
+    const t = now(); for (const [k, m] of planes.map) if (!m.snap && t - m.seen > 330) { planes.map.delete(k); planes.dirty = true; }
+    L.planes.count(planes.map.size); planeStatus();
+    setTimeout(pollPlanes, planeFails ? Math.min(120000, 6000 * 2 ** planeFails) : planeSnap ? 6000 : EMBED ? 5000 : 3000);
   }
+
 
   // Global maritime corridors for Open Waters AIS (bbox = minLat,minLon,maxLat,maxLon, each <= 96 sq deg)
   const SEA_ZONES = [
@@ -1618,8 +1631,8 @@
     let best = null, bd = rad * rad; const t = now(), rt = replay.on ? replayTime() : Infinity;
     const near = (p, layer) => { if (!L[layer].on || !facing(p)) return false; const s = project(p), d = (s[0] - mx) ** 2 + (s[1] - my) ** 2; if (d < bd) { bd = d; return true; } return false; };
     for (const o of picks) if (!(o.time > rt) && near(o.p, o.layer)) best = o;
-    if (!replay.on) for (const [set, layer, kind] of [[iss, "space", "Space station · live"], [planes, "planes", planeSnap ? "Aircraft · a few minutes ago" : "Aircraft · live"], [ships, "ships", "Ship · live"], [trains, "rail", "Train · live"]])
-      for (const [key, m] of set.map) if (near(moverPos(m, t), layer)) best = { layer, kind, title: m.title, sub: m.sub, info: m.info, pos: (t2) => { const x = set.map.get(key); return x ? moverPos(x, t2) : null; } };
+    if (!replay.on) for (const [set, layer, kind] of [[iss, "space", "Space station · live"], [planes, "planes", "Aircraft · live"], [ships, "ships", "Ship · live"], [trains, "rail", "Train · live"]])
+      for (const [key, m] of set.map) if (near(moverPos(m, t), layer)) best = { layer, kind: m.snap ? "Aircraft · a few minutes ago" : kind, title: m.title, sub: m.sub, info: m.info, pos: (t2) => { const x = set.map.get(key); return x ? moverPos(x, t2) : null; } };
     if (L.sats.on && SATS.length && !best) for (const sat of SATS) { const p = satNow(sat.el, t); if (dot(norm(p), EYE) < 1 / Math.hypot(p[0], p[1], p[2])) continue; const sc = project(p), d = (sc[0] - mx) ** 2 + (sc[1] - my) ** 2;
       if (d < bd) { bd = d; best = { layer: "sats", sat: true, el: sat.el, kind: "Satellite · live orbit", title: sat.name, sub: `${Math.round((Math.hypot(p[0], p[1], p[2]) - 1) * 6371).toLocaleString("en-US")} km up`, pos: (t2) => satNow(sat.el, t2) }; } }
     if (!best && L.moon.on && moon.p) { const o = moonOnScreen(); if (o && !hiddenByEarth(moon.p.c) && (o.s[0] - mx) ** 2 + (o.s[1] - my) ** 2 < Math.max(rad, o.r) ** 2) best = moonCard(); }
@@ -2128,6 +2141,6 @@
   if (allBtn) allBtn.onclick = () => setAllLayers(true);
   if (clrBtn) clrBtn.onclick = () => setAllLayers(false);
 
-  setTimeout(pollPlanes, 1200); setTimeout(pollShips, 2500); setTimeout(pollTrains, 3500); setTimeout(pollRoads, 4500); setTimeout(pollRain, 800); setTimeout(pollQuakes, 1500); setTimeout(pollEvents, 2000); setTimeout(pollAurora, 3000); setTimeout(pollIss, 1000); setTimeout(pollClouds, 1800); loadSats();
+  setTimeout(pollPlanes, 1200); setTimeout(pollSnapshot, 600); setTimeout(pollShips, 2500); setTimeout(pollTrains, 3500); setTimeout(pollRoads, 4500); setTimeout(pollRain, 800); setTimeout(pollQuakes, 1500); setTimeout(pollEvents, 2000); setTimeout(pollAurora, 3000); setTimeout(pollIss, 1000); setTimeout(pollClouds, 1800); loadSats();
   tick();
 })();

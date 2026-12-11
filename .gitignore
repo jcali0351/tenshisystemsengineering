@@ -5,3 +5,6 @@ platform/.venv/
 platform/out/
 __pycache__/
 platform/cms_data/
+
+# World Pulse: the aircraft snapshot the server writes every few minutes (tools/server/globe_planes.py)
+data/live/
