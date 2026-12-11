@@ -540,7 +540,7 @@
     }
     if (w.cables) { M.cables = mesh(P_LINE, LINE, lineVerts(w.cables.map((c) => c.p), C.cable, 0.34), gl.LINES); }
     if (w.dcs) { { const a = []; for (const d of w.dcs) { const p = ll(d[0], d[1]), c = ramp([[1, 0.2, 0.75], [1, 0.4, 0.95], [1, 0.75, 0.95], [0.75, 0.6, 1]], rnd()); a.push(p[0], p[1], p[2], c[0], c[1], c[2], 0.9, 1.4 + rnd() * 0.7, rnd()); } M.dcs = mesh(P_POINT, POINT, a, gl.POINTS); } L.net.count(w.dcs.length);
-      for (const d of w.dcs) picks.push({ p: ll(d[0], d[1]), layer: "net", kind: "Data centre", title: d[2] || "Data centre", sub: d[3] || "OpenStreetMap" }); }
+      for (const d of w.dcs) picks.push({ p: ll(d[0], d[1]), layer: "net", op: d[3] || "", kind: "Data centre", title: d[2] || d[3] || "Data centre", sub: d[3] || "OpenStreetMap" }); }
     if (w.dcs) { const g = new Map(); let top = null;                 // the densest 4-degree cluster of data centres, for the tour
       for (const d of w.dcs) { const k = Math.floor(d[0] / 4) + "," + Math.floor(d[1] / 4), c = g.get(k) || g.set(k, { n: 0, lon: 0, lat: 0 }).get(k); c.n++; c.lon += d[0]; c.lat += d[1]; if (!top || c.n > top.n) top = c; }
       if (top) S.dc = { n: top.n, lon: top.lon / top.n, lat: top.lat / top.n }; }
@@ -589,14 +589,14 @@
       const a = []; let gw = 0;
       for (const [x, y, mw, f, name] of w.power) { const p = ll(x / 100, y / 100), c = FUEL[f][1], q = Math.min(1, Math.sqrt(mw / 6000)); gw += mw / 1000;
         a.push(p[0], p[1], p[2], c[0], c[1], c[2], 0.5 + q * 0.5, 1.0 + q * 1.5, rnd());
-        if (mw >= 1000) picks.push({ p, layer: "power", kind: FUEL[f][0] + " power station", title: name || "Power station", sub: `${mw.toLocaleString("en-US")} MW` }); }
+        picks.push({ p, layer: "power", fuel: f, kind: FUEL[f][0] + " power station", title: name || "Power station", sub: `${mw.toLocaleString("en-US")} MW` }); }
       M.power = mesh(P_POINT, POINT, a, gl.POINTS); L.power.count(w.power.length);
       L.power.status("static", `${Math.round(gw).toLocaleString("en-US")} GW mapped, coloured by fuel · WRI database`);
     }
     if (w.bases) { const a = [], n = [0, 0, 0, 0, 0];
       for (const [x, y, k, name] of w.bases) { const p = ll(x / 100, y / 100), c = MIL[k][1], big = k < 3; n[k]++;
         a.push(p[0], p[1], p[2], c[0], c[1], c[2], big ? 0.9 : 0.6, big ? 1.5 + rnd() * 0.5 : 1.1 + rnd() * 0.3, rnd());
-        picks.push({ p, layer: "mil", kind: MIL[k][0], title: name || "Name not mapped", sub: "OpenStreetMap" }); }
+        picks.push({ p, layer: "mil", mil: k, kind: MIL[k][0], title: name || "Name not mapped", sub: "OpenStreetMap" }); }
       M.mil = mesh(P_POINT, POINT, a, gl.POINTS); L.mil.count(w.bases.length);
       L.mil.status("static", `${num(n[0])} bases, ${num(n[1])} airfields, ${num(n[2])} naval bases, ${num(n[3])} barracks, ${num(n[4])} ranges · as mapped in OpenStreetMap, weekly · not a complete list`);
     } else L.mil.status("off", "first data sync in progress, check back in a few minutes");
@@ -1648,9 +1648,40 @@
   const INFO = new Map();
   const once = (k, f) => { if (!INFO.has(k)) INFO.set(k, f().catch(() => null).then((v) => { if (!v) INFO.delete(k); return v; })); return INFO.get(k); };   // a miss is asked again next time
   const wiki = (title) => once("w:" + title, () => fetch("https://en.wikipedia.org/api/rest_v1/page/summary/" + encodeURIComponent(title.replace(/ /g, "_")), { signal: AbortSignal.timeout(12000) })
-    .then((r) => r.ok ? r.json() : null).then((j) => j && j.type === "standard" && j.extract ? { title: j.title, text: j.extract, img: j.thumbnail && j.thumbnail.source, url: j.content_urls && j.content_urls.desktop.page } : null));
+    .then((r) => r.ok ? r.json() : null).then((j) => j && j.type === "standard" && j.extract ? { title: j.title, text: j.extract, desc: j.description || "", img: j.thumbnail && j.thumbnail.source, url: j.content_urls && j.content_urls.desktop.page } : null));
   // the first title that exists and (when given) reads like the right kind of thing
-  async function wikiFind(titles, re) { for (const t of titles) { if (!t) continue; const w = await wiki(t); if (w && (!re || re.test(w.text))) return w; } return null; }
+  // judged by its short description and opening words, so a city that merely mentions its power station is not taken for it
+  async function wikiFind(titles, re) { const ws = await Promise.all(titles.filter(Boolean).map(wiki)); return ws.find((w) => w && (!re || re.test(w.desc + " " + w.text.slice(0, 160)))) || null; }
+  // when no page has exactly that name: Wikipedia's search, keeping only a page whose title shares a real word with
+  // the name and whose text reads like the right kind of thing ("Robert H Saunders" finds the Moses-Saunders Power Dam)
+  async function wikiSearch(name, re) {
+    const words = (name.toLowerCase().match(/[\p{L}\d]{4,}/gu) || []).filter((x) => !/^(power|station|plant|base|camp|military|energy|centre|center)$/.test(x)); if (!words.length) return null;
+    const j = await once("s:" + name, () => fetch("https://en.wikipedia.org/w/api.php?action=query&list=search&srlimit=3&format=json&origin=*&srsearch=" + encodeURIComponent(name), { signal: AbortSignal.timeout(12000) }).then((r) => r.ok ? r.json() : null));
+    const hits = (j && j.query && j.query.search || []).filter((h) => words.some((x) => h.title.toLowerCase().includes(x)));
+    return wikiFind(hits.map((h) => h.title), re);
+  }
+  // a page's own picture, unless it is a logo, emblem, flag, map or diagram: that is no photo of the place
+  const realPic = (w) => w && w.img && !/\.svg|logo|emblem|insignia|flag|_map|map_|locator|seal|coat_of_arms|diagram|chart/i.test(w.img) ? w.img : null;
+  // Commons photos where Wikipedia's own picture is a logo or a chart (credited with photographer and licence)
+  const commons = (file) => once("c:" + file, () => fetch("https://commons.wikimedia.org/w/api.php?action=query&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=640&format=json&origin=*&titles=" + encodeURIComponent("File:" + file), { signal: AbortSignal.timeout(12000) })
+    .then((r) => r.ok ? r.json() : null).then((j) => { const pg = j && j.query && Object.values(j.query.pages)[0], ii = pg && pg.imageinfo && pg.imageinfo[0]; if (!ii || !ii.thumburl) return null;
+      const m = ii.extmetadata || {}, txt = (v) => (v && v.value || "").replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim(); return { img: ii.thumburl, link: ii.descriptionurl, by: txt(m.Artist), lic: txt(m.LicenseShortName) }; }));
+  // typical pictures: [what to call it, the Wikipedia page for the write-up, a Commons photo when that page's own picture will not do]
+  const TYPICAL = {
+    dc: ["data centre", "Data center"], sat: ["satellite", "Satellite"], starlink: ["Starlink satellites", "Starlink", "Starlink Mission (47926144123).jpg"],
+    f0: ["solar farm", "Photovoltaic power station"], f1: ["wind farm", "Wind farm"], f2: ["hydroelectric dam", "Hydroelectricity"], f3: ["nuclear power station", "Nuclear power plant"],
+    f4: ["gas-fired power station", "Gas-fired power plant", "New gas-fired power station, Uskmouth - geograph.org.uk - 2266752.jpg"], f5: ["coal-fired power station", "Coal-fired power station"],
+    f6: ["oil-fired power station", "Fossil fuel power station"], f7: ["biomass power station", "Biomass", "South Negros BioPower biomass power plant, Negros Occidental, Philippines.jpg"],
+    f8: ["geothermal power station", "Geothermal power"], f9: ["power station", "Power station"],
+    m0: ["military base", "Military base", "Nellis Air Force Base, aerial view of the threat center.JPEG"], m1: ["military airfield", "Air base"], m2: ["naval base", "Naval base"],
+    m3: ["barracks", "Barracks"], m4: ["military training area", "Military training area"] };
+  async function typical(key, own) {          // own: "not this one" wording (the thing has no photo of its own)
+    const [what, page, file] = TYPICAL[key], [w, c] = await Promise.all([wiki(page), file ? commons(file) : null]);
+    const label = own === false ? what[0].toUpperCase() + what.slice(1) : `A typical ${what}, not this one`;
+    const photo = c ? { img: c.img, link: c.link, credit: `${label}. Photo: ${c.by || "Wikimedia Commons"}${c.lic ? ", " + c.lic : ""}`, site: "Wikimedia Commons" }
+      : realPic(w) ? { img: w.img, link: w.url, credit: label, site: "Wikipedia" } : null;
+    return { photo, wiki: w };
+  }
   const spotted = (hex) => once("p:" + hex, () => fetch("https://api.planespotters.net/pub/photos/hex/" + encodeURIComponent(hex), { signal: AbortSignal.timeout(12000) })
     .then((r) => r.ok ? r.json() : null).then((j) => { const p = j && j.photos && j.photos[0]; return p && p.link ? { img: (p.thumbnail_large || p.thumbnail).src, link: p.link, by: p.photographer || "Planespotters.net" } : null; }));
   // ICAO aircraft type designators -> the Wikipedia page for that family
@@ -1719,18 +1750,35 @@
     }
     if (o.layer === "space") { const w = await wiki("International Space Station"); return w && { photo: w.img ? { img: w.img, link: w.url, credit: "The International Space Station", site: "Wikipedia" } : null, wiki: w, facts, links }; }
     if (o.layer === "sats" && o.el) {
-      const page = satPage(o.title), w = await wiki(page);
-      return { photo: w && w.img ? { img: w.img, link: w.url, credit: page === "Satellite" ? "A typical satellite, not this very one" : RES(w.title), site: "Wikipedia" } : null, wiki: w, facts: orbitFacts(o.el), links };
+      const page = satPage(o.title);
+      if (page === "Starlink") { const t = await typical("starlink", false); return { photo: t.photo, wiki: t.wiki, facts: orbitFacts(o.el), links }; }
+      const w = await wiki(page), pic = realPic(w), t = pic ? null : await typical("sat");
+      return { photo: pic ? { img: pic, link: w.url, credit: page === "Satellite" ? "A typical satellite, not this one" : RES(w.title), site: "Wikipedia" } : t.photo, wiki: w || (t && t.wiki), facts: orbitFacts(o.el), links };
     }
     if (o.layer === "rail") { const w = await wiki("Rail transport in Finland"); return w && { photo: w.img ? { img: w.img, link: w.url, credit: "Rail in Finland", site: "Wikipedia" } : null, wiki: w, facts, links }; }
+    // data centres: who runs it, and a typical data centre (their own pages show logos, not buildings)
+    if (o.layer === "net") {
+      const op = o.op, OPS = { Google: "Google data centers", Microsoft: "Microsoft Azure", Meta: "Meta Platforms", NTT: "NTT Data", QTS: "QTS Realty Trust", Lumen: "Lumen Technologies", Cogent: "Cogent Communications", Colt: "Colt Technology Services", Vantage: "Vantage Data Centers", STACK: "STACK Infrastructure" };
+      const [t, ow] = await Promise.all([typical("dc"), op ? wikiFind([OPS[op], op, op + " Data Centers"], /data cent|cloud|colocation|telecom|internet|network|technolog|computing|hosting|server/i) : null]);
+      if (op) facts.push(["Run by", op]); if (ow) links.push([`About ${RES(ow.title)} on Wikipedia`, ow.url]);
+      return { photo: t.photo, wiki: t.wiki, facts, links };
+    }
     // places: only a page that reads like the right kind of place counts, so a namesake town never stands in
-    const n = o.title, look = o.layer === "routes" ? [[n, n + " Airport", n + " International Airport"], /airport|airfield/i]
+    const n = o.title, nn = (n || "").replace(/ \([^)]*\)$/, ""), look = o.layer === "routes" ? [[n, n + " Airport", n + " International Airport"], /airport|airfield/i]
       : o.layer === "ships" ? [["Port of " + n, n], /port|harbou?r/i]
-      : o.layer === "power" ? [[n, n + " Power Station", n + " power station"], /power|plant|dam|nuclear|wind|solar|generat/i]
+      : o.layer === "power" ? [n === "Power station" ? [] : [n, nn, nn + " Power Station", nn + " power station", nn + " Nuclear Power Plant", nn + " Dam", nn + " Generating Station"], /power|plant|dam|nuclear|wind|solar|generat|electric/i]
+      : o.layer === "mil" ? [o.title === "Name not mapped" ? [] : [n], /military|air base|airbase|air force|naval|navy|army|barracks|garrison|training|range|airfield|airport|camp|fort|regiment|brigade|marine|defen[cs]e/i]
       : o.layer === "sky" ? [[n + " (star)", n], /\bstar\b/i] : null;
     if (!look || !n) return null;
-    const w = await wikiFind(...look);
-    return w && { photo: w.img ? { img: w.img, link: w.url, credit: RES(w.title), site: "Wikipedia" } : null, wiki: w, facts, links };
+    const kind = o.layer === "power" ? "f" + o.fuel : o.layer === "mil" ? "m" + o.mil : null;
+    let w = await wikiFind(...look);
+    if (!w && (o.layer === "power" || o.layer === "mil") && look[0].length) w = await wikiSearch(nn, look[1]);
+    if (w && kind && TYPICAL[kind] && w.title === TYPICAL[kind][1]) w = null;   // the general article is no page of its own
+    const pic = realPic(w);
+    if (pic) return { photo: { img: pic, link: w.url, credit: RES(w.title), site: "Wikipedia" }, wiki: w, facts, links };
+    if (!kind || !TYPICAL[kind]) return w && { photo: null, wiki: w, facts, links };
+    const t = await typical(kind);                  // no photo of its own: a typical one, said so, and its own write-up if it has one
+    return { photo: t.photo, wiki: w || t.wiki, facts, links };
   }
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   const shortText = (t) => { const s = t.split(/(?<=[.!?])\s+/); let out = ""; for (const x of s) { if (out && (out + x).length > 330) break; out += (out ? " " : "") + x; } return out; };
@@ -1773,7 +1821,7 @@
     if (!sel) { tip.style.display = "none"; tip.classList.remove("card"); selEl.style.display = "none"; return; }
     if (card && narrow()) { $("#panel").open = false; $("#board").hidden = true; }
     showTip(sel, mx, my, card);
-    if (PLANET === "earth" && ["planes", "ships", "space", "sats", "rail", "routes", "power", "sky"].includes(sel.layer)) enrich(sel);
+    if (PLANET === "earth" && ["planes", "ships", "space", "sats", "rail", "routes", "power", "mil", "net", "sky"].includes(sel.layer)) enrich(sel);
   }
   function tap(mx, my, type) { const touch = type !== "mouse"; select(pickAt(mx, my, touch ? 30 : 16), mx, my, touch || SMALL); }
   // The ring marks the selection, or the subject of the current tour stop, and follows it as things move.
