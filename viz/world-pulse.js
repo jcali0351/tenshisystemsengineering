@@ -146,7 +146,7 @@
   // it meets the sphere, and looks that spot up in the map, so the picture stays sharp however far you zoom in.
   // uKind 1: Mars (dusty air at the edge, warm dusk); 0: the Moon (airless, hard light).
   const P_BODY = program(`in vec2 aUV; out vec2 vN; void main(){ vN = aUV; gl_Position = vec4(aUV, 0.0, 1.0); }`,
-    `in vec2 vN; uniform sampler2D uTex; uniform vec3 uEye, uC, uSun; uniform mat3 uCamRot, uBody; uniform float uR, uKind, uNight; uniform vec2 uTan; out vec4 o;
+    `in vec2 vN; uniform sampler2D uTex; uniform vec3 uEye, uC, uSun; uniform mat3 uCamRot, uBody; uniform float uR, uKind, uNight, uFade; uniform vec2 uTan; out vec4 o;
     void main(){
       vec3 d = uCamRot * normalize(vec3(vN * uTan, -1.0)), oc = uEye - uC;
       float b = dot(oc, d), h = b * b - (dot(oc, oc) - uR * uR);
@@ -169,7 +169,7 @@
         c = mix(c, c * vec3(1.32, 0.66, 0.5), 0.55);                              // the red planet: its rust pushed redder so it reads at a glance
         c = mix(c, vec3(1.0, 0.38, 0.24), rim * 0.55 * (0.2 + 0.8 * day));
       } else { c = pow(c, vec3(1.08)) * vec3(1.0, 0.98, 0.94) * 1.2 * mix(uNight, 1.0, smoothstep(-0.015, 0.09, lit)) * (0.72 + 0.42 * max(lit, 0.0)); }
-      o = vec4(c, clamp(h / max(fwidth(h), 1e-7), 0.0, 1.0));
+      o = vec4(c, clamp(h / max(fwidth(h), 1e-7), 0.0, 1.0) * uFade);
     }`);
 
   // Births rise as a bright spark; deaths fall away as a dim one.
@@ -355,7 +355,6 @@
   const css = (c) => `rgb(${c.map((x) => Math.round(x * 255)).join(",")})`;
   const LAYERS = [
     { id: "paint", name: "Natural colour (painted)", color: [0.45, 0.82, 0.5], unit: "" },    // the painted Earth under every other layer
-    { id: "dots", name: "Land & sea dots", color: C.land, unit: "" },                           // the planet drawn in points (off: a bare globe)
     { id: "markets", name: "Markets & commodities", color: C.up, unit: "prices" },
     { id: "planes", name: "Air traffic", color: C.air, unit: "aircraft" },
     { id: "routes", name: "Air routes & airports", color: C.route, unit: "airports" },
@@ -400,7 +399,6 @@
   // The key: what each colour and shape on the globe stands for.
   { const sw = (c) => `<i class="ks" style="background:${css(c)}"></i>`;
     const KEY = {
-      dots: `${sw(C.land)} land · ${sw([0.25, 0.55, 1])} sea: the planet drawn in points and lit by the sun. Switch it off for a bare globe with only the layers you choose.`,
       paint: `${sw([0.2, 0.42, 0.75])} sea, darker where it is deep · ${sw([0.3, 0.5, 0.25])} forest · ${sw([0.82, 0.68, 0.48])} desert · ${sw([0.95, 0.96, 1])} ice. The Earth painted in its natural colours from NASA's Blue Marble, with night falling across it where the sun has really set. While it is on, the land and sea dots fade back.`,
       markets: `${sw(C.up)} spike: up on the day · ${sw(C.down)} spike: down. Taller means a bigger move. The fine bars around each exchange are single companies.`,
       planes: `${sw(C.air)} each point with a fading trail is one real aircraft, carried forward between updates.`,
@@ -464,10 +462,10 @@
     });
   }
   // Draws the sphere: centre c, radius r, axes [east, north, toward longitude 0] in the scene's coordinates, lit from sun.
-  function drawSphere(T, c, r, ax, sun, kind, night) {
+  function drawSphere(T, c, r, ax, sun, kind, night, fade = 1) {
     const u = P_BODY.u; gl.useProgram(P_BODY.p); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, T.tex); gl.uniform1i(u.uTex, 0);
-    gl.uniform3fv(u.uEye, EYE); gl.uniform3fv(u.uC, c); gl.uniform3fv(u.uSun, sun); gl.uniform1f(u.uR, r); gl.uniform1f(u.uKind, kind); gl.uniform1f(u.uNight, night);
+    gl.uniform3fv(u.uEye, EYE); gl.uniform3fv(u.uC, c); gl.uniform3fv(u.uSun, sun); gl.uniform1f(u.uR, r); gl.uniform1f(u.uKind, kind); gl.uniform1f(u.uNight, night); gl.uniform1f(u.uFade, fade);
     gl.uniform2f(u.uTan, Math.tan(17 * DEG) * W / H, Math.tan(17 * DEG));
     gl.uniformMatrix3fv(u.uCamRot, false, [VIEW[0], VIEW[4], VIEW[8], VIEW[1], VIEW[5], VIEW[9], VIEW[2], VIEW[6], VIEW[10]]);
     gl.uniformMatrix3fv(u.uBody, false, [ax[0][0], ax[1][0], ax[2][0], ax[0][1], ax[1][1], ax[2][1], ax[0][2], ax[1][2], ax[2][2]]);
@@ -506,55 +504,10 @@
   const LINE = [["aPos", 3], ["aColor", 4], ["aDist", 1]], POINT = [["aPos", 3], ["aColor", 4], ["aSize", 1], ["aSeed", 1]];
   const pts = (rows, color, alpha, size, jitter = 0.4) => { const a = []; for (const r of rows) { const p = ll(r[0], r[1]); a.push(p[0], p[1], p[2], color[0], color[1], color[2], alpha, size * (1 - jitter / 2 + rnd() * jitter), rnd()); } return a; };
 
-  const LANDRAMP = [[0.2, 0.95, 0.8], [0.3, 0.75, 1.0], [0.58, 0.5, 1.0], [0.85, 0.45, 1.0], [1.0, 0.55, 0.85], [0.8, 0.9, 1.0]];
-  const SEARAMP = [[0.1, 0.45, 0.9], [0.2, 0.3, 0.9], [0.4, 0.3, 0.85], [0.3, 0.6, 0.9]];
   let reveal = 0, world = null;
-  // The land and sea dots. With the true-colour picture (data/globe/earth.jpg, NASA Blue Marble) each land dot takes
-  // the colour of the ground under it: green forest, tan and brown desert and mountain, white ice. The picture is dark
-  // (it is a photograph), so the colour is lifted and deepened to glow on the black. Until it arrives, and if it never
-  // does, the dots use the old drifting ramp.
-  let EARTHPX = null;
-  function landColour(lon, lat) {
-    const x = Math.min(1439, Math.max(0, Math.floor((lon + 180) * 4))), y = Math.min(719, Math.max(0, Math.floor((90 - lat) * 4))), i = (y * 1440 + x) * 4;
-    let r = EARTHPX[i] / 255, g = EARTHPX[i + 1] / 255, b = EARTHPX[i + 2] / 255;
-    const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
-    if (b > r * 1.25 && b > g * 1.05 && mx < 0.45) return null;         // the picture shows water here (a lake, or the coast a pixel off)
-    const k = mx > 0.02 ? Math.min(3.2, (0.36 + mx * 0.5) / mx) : 1, grey = (r + g + b) / 3, sat = mx - mn < 0.06 ? 1 : 1.8;
-    r = grey + (r - grey) * sat; g = grey + (g - grey) * sat; b = grey + (b - grey) * sat;
-    return [Math.min(1, Math.max(0, r * k)), Math.min(1, Math.max(0, g * k)), Math.min(1, Math.max(0, b * k))];
-  }
-  function buildLand() {
-    L.dots.status("static", "the planet in points, lit by the sun · from the world land mask");
-    const w = world, bits = Uint8Array.from(atob(w.land.b64), (c) => c.charCodeAt(0)), LW = w.land.w, LH = w.land.h;
-    const N = LITE ? 170000 : 380000, a = [], sea = [], g = Math.PI * (3 - Math.sqrt(5));
-    const SEA = EARTHPX ? [[0.05, 0.4, 0.75], [0.06, 0.28, 0.72], [0.1, 0.25, 0.65], [0.2, 0.5, 0.75]] : SEARAMP;
-    for (let i = 0; i < N; i++) {                                 // evenly spread points; keep the ones on land
-      const y = 1 - (i + 0.5) / N * 2, r = Math.sqrt(1 - y * y), th = i * g, x = Math.sin(th) * r, z = Math.cos(th) * r;
-      const lat = Math.asin(y) / DEG, lon = Math.atan2(x, z) / DEG;
-      const n = Math.min(LH - 1, Math.floor((90 - lat) / 180 * LH)) * LW + Math.min(LW - 1, Math.floor((lon + 180) / 360 * LW));
-      if (bits[n >> 3] & (128 >> (n & 7))) {
-        let c = EARTHPX ? landColour(lon, lat) : null;
-        if (c) { const j = 0.9 + rnd() * 0.2; a.push(x, y, z, c[0] * j, c[1] * j, c[2] * j, 0.78 + rnd() * 0.22, 1.6 + rnd() * 0.7, rnd()); continue; }
-        if (EARTHPX) c = [0.12, 0.4, 0.7];                           // a lake or a shoreline: water blue
-        // without the picture, colour drifts with latitude and longitude: teal tropics, violet mid-latitudes, rose and ice toward the poles
-        else c = ramp(LANDRAMP, Math.abs(lat) / 90 + 0.12 * Math.sin(lon * 0.07 + lat * 0.11) + (rnd() - 0.5) * 0.12);
-        a.push(x, y, z, c[0], c[1], c[2], 0.36 + rnd() * 0.34, 1.0 + rnd() * 0.55, rnd());
-      } else if (i % 5 === 0) {
-        const c = ramp(SEA, Math.abs(lat) / 90 + (rnd() - 0.5) * 0.2);
-        sea.push(x, y, z, c[0], c[1], c[2], 0.1 + rnd() * 0.12, 0.9 + rnd() * 0.3, rnd());
-      }
-    }
-    for (const k of ["land", "sea"]) if (M[k]) { gl.deleteBuffer(M[k].buf); gl.deleteVertexArray(M[k].vao); }
-    M.land = mesh(P_POINT, POINT, a, gl.POINTS); M.sea = mesh(P_POINT, POINT, sea, gl.POINTS);
-  }
-  function loadEarthColours() {
-    const im = new Image();
-    im.onload = () => { try { const cv = document.createElement("canvas"); cv.width = 1440; cv.height = 720; const cx = cv.getContext("2d", { willReadFrequently: true }); cx.drawImage(im, 0, 0, 1440, 720); EARTHPX = cx.getImageData(0, 0, 1440, 720).data; buildLand(); } catch (e) { EARTHPX = null; } };
-    im.src = "../data/globe/earth.jpg";
-  }
+  // (The land and sea dots were removed on 2026-12-11: decoration, not data. The painted Earth shows the planet.)
   function buildWorld(w) {
     world = w;
-    if (w.land) { buildLand(); if (!EARTHPX) loadEarthColours(); }
     if (w.coast) M.coast = mesh(P_LINE, LINE, lineVerts(w.coast, C.coast, 0.42), gl.LINES);
     if (w.rails) { M.rails = mesh(P_LINE, LINE, lineVerts(w.rails, C.rail, 0.2), gl.LINES); L.rail.count(w.rails.length); L.rail.status("static", "network: Natural Earth · live trains: connecting"); }
     if (w.roads) {
@@ -2521,12 +2474,9 @@
     if (PLANET !== "earth") drawBody(t); else {
     const painted = L.paint.on && PAINT.tex.ready;
     if (L.paint.on) wantPaint();
-    if (painted) drawSphere(PAINT.tex, [0, 0, 0], 1, IDENT, SUN, 2, 0.16);       // the painted Earth, under everything else
+    if (painted) { PAINT.fade = Math.min(1, (PAINT.fade || 0) + dt * 1.6); drawSphere(PAINT.tex, [0, 0, 0], 1, IDENT, SUN, 2, 0.16, PAINT.fade); }   // the painted Earth, under everything else, fading in once it arrives
     drawLines(M.grid, t, { tint: [0.2, 0.7, 1], gradF: 4, gradMix: 0.6 });
     if (L.temp.on && live && M.temp) drawPoints(M.temp, t, { reveal, twinkle: 0.2, alpha: painted ? 0.55 : 1 });      // temperature recolours the land and sea dots
-    else if (!L.dots.on) { }                                          // dots switched off: nothing but what the other layers draw
-    else if (painted) drawPoints(M.land, t, { reveal, sun: 1, twinkle: 0.3, wave: 1, alpha: 0.12 });       // over the painting, the dots fade back to a faint shimmer
-    else { drawPoints(M.sea, t, { reveal, sun: 1, twinkle: 0.7, wave: 1.6 }); drawPoints(M.land, t, { reveal, sun: 1, twinkle: 0.3, wave: 1 }); }
     drawLines(M.coast, t, { lift: 0.0005, tint: [0.25, 0.9, 1], gradF: 5, gradMix: 0.7, pulse: painted ? 0 : 0.5, freq: 1.5, speed: 0.12, hot: [0.8, 1, 1] });   // over the painting, a steady outline
     if (L.pop.on) drawPoints(M.lights, t, { lift: 0.0008, sun: 2, twinkle: 0.5 });
     if (L.roads.on) { stepRoadFlow(t); drawLines(M.roads, t, { lift: 0.001, pulse: 1, freq: 28, speed: 0.55, hot: [1, 0.95, 0.7], tint: [1, 0.3, 0.45], gradF: 30 }); drawPoints(M.roadFlow, t, { lift: 0.0016, twinkle: 0.25 }); drawPoints(M.roadLive, t, { lift: 0.0022, twinkle: 0.6 }); }
