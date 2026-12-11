@@ -355,6 +355,7 @@
   const css = (c) => `rgb(${c.map((x) => Math.round(x * 255)).join(",")})`;
   const LAYERS = [
     { id: "paint", name: "Natural colour (painted)", color: [0.45, 0.82, 0.5], unit: "" },    // the painted Earth under every other layer
+    { id: "dots", name: "Land & sea dots", color: C.land, unit: "" },                           // the planet drawn in points (off: a bare globe)
     { id: "markets", name: "Markets & commodities", color: C.up, unit: "prices" },
     { id: "planes", name: "Air traffic", color: C.air, unit: "aircraft" },
     { id: "routes", name: "Air routes & airports", color: C.route, unit: "airports" },
@@ -399,6 +400,7 @@
   // The key: what each colour and shape on the globe stands for.
   { const sw = (c) => `<i class="ks" style="background:${css(c)}"></i>`;
     const KEY = {
+      dots: `${sw(C.land)} land · ${sw([0.25, 0.55, 1])} sea: the planet drawn in points and lit by the sun. Switch it off for a bare globe with only the layers you choose.`,
       paint: `${sw([0.2, 0.42, 0.75])} sea, darker where it is deep · ${sw([0.3, 0.5, 0.25])} forest · ${sw([0.82, 0.68, 0.48])} desert · ${sw([0.95, 0.96, 1])} ice. The Earth painted in its natural colours from NASA's Blue Marble, with night falling across it where the sun has really set. While it is on, the land and sea dots fade back.`,
       markets: `${sw(C.up)} spike: up on the day · ${sw(C.down)} spike: down. Taller means a bigger move. The fine bars around each exchange are single companies.`,
       planes: `${sw(C.air)} each point with a fading trail is one real aircraft, carried forward between updates.`,
@@ -522,6 +524,7 @@
     return [Math.min(1, Math.max(0, r * k)), Math.min(1, Math.max(0, g * k)), Math.min(1, Math.max(0, b * k))];
   }
   function buildLand() {
+    L.dots.status("static", "the planet in points, lit by the sun · from the world land mask");
     const w = world, bits = Uint8Array.from(atob(w.land.b64), (c) => c.charCodeAt(0)), LW = w.land.w, LH = w.land.h;
     const N = LITE ? 170000 : 380000, a = [], sea = [], g = Math.PI * (3 - Math.sqrt(5));
     const SEA = EARTHPX ? [[0.05, 0.4, 0.75], [0.06, 0.28, 0.72], [0.1, 0.25, 0.65], [0.2, 0.5, 0.75]] : SEARAMP;
@@ -2521,6 +2524,7 @@
     if (painted) drawSphere(PAINT.tex, [0, 0, 0], 1, IDENT, SUN, 2, 0.16);       // the painted Earth, under everything else
     drawLines(M.grid, t, { tint: [0.2, 0.7, 1], gradF: 4, gradMix: 0.6 });
     if (L.temp.on && live && M.temp) drawPoints(M.temp, t, { reveal, twinkle: 0.2, alpha: painted ? 0.55 : 1 });      // temperature recolours the land and sea dots
+    else if (!L.dots.on) { }                                          // dots switched off: nothing but what the other layers draw
     else if (painted) drawPoints(M.land, t, { reveal, sun: 1, twinkle: 0.3, wave: 1, alpha: 0.12 });       // over the painting, the dots fade back to a faint shimmer
     else { drawPoints(M.sea, t, { reveal, sun: 1, twinkle: 0.7, wave: 1.6 }); drawPoints(M.land, t, { reveal, sun: 1, twinkle: 0.3, wave: 1 }); }
     drawLines(M.coast, t, { lift: 0.0005, tint: [0.25, 0.9, 1], gradF: 5, gradMix: 0.7, pulse: painted ? 0 : 0.5, freq: 1.5, speed: 0.12, hot: [0.8, 1, 1] });   // over the painting, a steady outline
