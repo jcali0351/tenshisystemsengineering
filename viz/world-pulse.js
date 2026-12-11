@@ -1,4 +1,5 @@
 /* World Pulse: a live 3D globe of the world's networks, drawn in fine particles (plain WebGL2, no libraries).
+   Under it all, the Earth painted in natural colour (a layer, on at first: earth-paint-*.jpg, tools/globe-paint.py).
    Around the globe: a layer list with a freshness word per layer and a colour key, tap or click to select a point
    (a ring follows it), one rotating headline figure, a guided tour, "above me" (what is over the visitor's own spot),
    a replay of the last 24 hours, share links that reopen a view, and a render scale that drops if frames do.
@@ -62,7 +63,7 @@
   const DOT_FS = `in vec4 vColor; out vec4 o; void main(){ float d = length(gl_PointCoord - 0.5); float a = smoothstep(0.5, 0.12, d); o = vec4(vColor.rgb, vColor.a * a); }`;
 
   const P_POINT = program(`in vec3 aPos; in vec4 aColor; in float aSize; in float aSeed;
-    uniform mat4 uMVP; uniform float uTime, uPx, uLift, uReveal, uSunMix, uTwinkle, uWave; uniform vec3 uSun; ${VIS}
+    uniform mat4 uMVP; uniform float uTime, uPx, uLift, uReveal, uSunMix, uTwinkle, uWave, uAlpha; uniform vec3 uSun; ${VIS}
     out vec4 vColor;
     void main(){ vec3 n = normalize(aPos); gl_Position = uMVP * vec4(aPos * (1.0 + uLift), 1.0);
       float tw = 1.0 - uTwinkle * (0.5 + 0.5 * sin(uTime * (1.0 + aSeed * 2.0) + aSeed * 60.0));
@@ -73,7 +74,7 @@
       float nightOnly = uSunMix > 1.5 ? 1.0 - smoothstep(-0.18, 0.06, dot(n, uSun)) : 1.0;
       float wv = pow(0.5 + 0.5 * sin(dot(n, vec3(0.6, 0.3, 0.74)) * 16.0 - uTime * 1.3 + aSeed * 0.8), 10.0) * uWave;   // light sweeping across the surface
       float show = step(aSeed, uReveal * 1.02);
-      vColor = vec4(c + wv * 0.25, aColor.a * vis(n) * tw * show * nightOnly * (1.0 + wv * 2.2)); gl_PointSize = max(1.0, aSize * uPx); }`, DOT_FS);
+      vColor = vec4(c + wv * 0.25, aColor.a * vis(n) * tw * show * nightOnly * (1.0 + wv * 2.2) * uAlpha); gl_PointSize = max(1.0, aSize * uPx); }`, DOT_FS);
 
   const P_LINE = program(`in vec3 aPos; in vec4 aColor; in float aDist;
     uniform mat4 uMVP; uniform float uLift; ${VIS}
@@ -137,7 +138,13 @@
       if (dot(ax, ax) + dot(ay, ay) < dot(gx, gx) + dot(gy, gy)) { gx = ax; gy = ay; }       // no blurred seam where the map's two ends meet
       vec3 c = textureGrad(uTex, uv, gx, gy).rgb;
       float lit = dot(n, uSun), face = max(dot(n, -d), 0.0), rim = pow(1.0 - face, 3.0);
-      if (uKind > 0.5) { float day = smoothstep(-0.08, 0.24, lit);
+      if (uKind > 1.5) {                                                            // the painted Earth: night side, dusk, sun glint on the sea, blue air at the edge
+        float day = smoothstep(-0.1, 0.22, lit), wet = smoothstep(0.04, 0.16, c.b - max(c.r, c.g));
+        c *= mix(uNight * vec3(0.55, 0.62, 1.0), vec3(1.0), day) * (0.85 + 0.3 * max(lit, 0.0));
+        c += vec3(1.0, 0.45, 0.22) * smoothstep(-0.06, 0.08, lit) * (1.0 - smoothstep(0.08, 0.3, lit)) * 0.06;
+        c += vec3(0.75, 0.85, 1.0) * pow(max(dot(reflect(-uSun, n), -d), 0.0), 36.0) * wet * day * 0.35;
+        c = mix(c, vec3(0.35, 0.62, 1.0) * (0.25 + 0.75 * day), rim * 0.6);
+      } else if (uKind > 0.5) { float day = smoothstep(-0.08, 0.24, lit);
         c = pow(c, vec3(0.98)) * 1.02 * mix(uNight, 1.0, day) * (0.86 + 0.26 * max(lit, 0.0));
         c += vec3(1.0, 0.42, 0.22) * smoothstep(-0.02, 0.14, lit) * (1.0 - smoothstep(0.14, 0.45, lit)) * 0.07;
         c = mix(c, vec3(0.96, 0.62, 0.44), rim * 0.5 * (0.2 + 0.8 * day));
@@ -325,6 +332,7 @@
   const C = { land: [0.56, 0.5, 1.0], coast: [0.62, 0.48, 1.0], cable: [0.25, 0.85, 1.0], dc: [1.0, 0.31, 0.85], air: [1.0, 0.86, 0.45], route: [0.72, 0.56, 1.0], ship: [0.37, 0.92, 0.83], rail: [0.64, 0.9, 0.3], road: [1.0, 0.6, 0.25], up: [0.29, 0.87, 0.5], down: [0.98, 0.44, 0.52] };
   const css = (c) => `rgb(${c.map((x) => Math.round(x * 255)).join(",")})`;
   const LAYERS = [
+    { id: "paint", name: "Natural colour (painted)", color: [0.45, 0.82, 0.5], unit: "" },    // the painted Earth under every other layer
     { id: "markets", name: "Markets & commodities", color: C.up, unit: "prices" },
     { id: "planes", name: "Air traffic", color: C.air, unit: "aircraft" },
     { id: "routes", name: "Air routes & airports", color: C.route, unit: "airports" },
@@ -369,6 +377,7 @@
   // The key: what each colour and shape on the globe stands for.
   { const sw = (c) => `<i class="ks" style="background:${css(c)}"></i>`;
     const KEY = {
+      paint: `${sw([0.2, 0.42, 0.75])} sea, darker where it is deep · ${sw([0.3, 0.5, 0.25])} forest · ${sw([0.82, 0.68, 0.48])} desert · ${sw([0.95, 0.96, 1])} ice. The Earth painted in its natural colours from NASA's Blue Marble, with night falling across it where the sun has really set. While it is on, the land and sea dots fade back.`,
       markets: `${sw(C.up)} spike: up on the day · ${sw(C.down)} spike: down. Taller means a bigger move. The fine bars around each exchange are single companies.`,
       planes: `${sw(C.air)} each point with a fading trail is one real aircraft, carried forward between updates.`,
       routes: `${sw(C.route)} arcs: scheduled routes (a 2014 snapshot) · ${sw([1, 1, 1])} airports. The sparks riding the arcs show direction only; they are not real flights.`,
@@ -420,6 +429,16 @@
     img.src = url;
   }
   const IDENT = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+  // The painted Earth (tools/globe-paint.py): fetched only once its layer is on; phones keep the 2k map.
+  const PAINT = { tex: newTex(), asked: false };
+  function wantPaint() {
+    if (PAINT.asked) return; PAINT.asked = true; L.paint.status("static", "loading the painted map");
+    loadInto(PAINT.tex, "../data/globe/earth-paint-2k.jpg", (ok) => {
+      if (!ok) return L.paint.status("off", "the painted map could not be loaded");
+      L.paint.status("static", "NASA Blue Marble, painted · night from the real sun");
+      if (!LITE) loadInto(PAINT.tex, "../data/globe/earth-paint-4k.jpg");
+    });
+  }
   // Draws the sphere: centre c, radius r, axes [east, north, toward longitude 0] in the scene's coordinates, lit from sun.
   function drawSphere(T, c, r, ax, sun, kind, night) {
     const u = P_BODY.u; gl.useProgram(P_BODY.p); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -1822,12 +1841,13 @@
     if (u.uCam) gl.uniform3fv(u.uCam, EYE);
     if (u.uTime) gl.uniform1f(u.uTime, t);
     if (u.uNow) gl.uniform1f(u.uNow, t);
+    if (u.uAlpha) gl.uniform1f(u.uAlpha, 1);
     if (u.uPx) gl.uniform1f(u.uPx, RS * Math.max(0.85, Math.min(2.4, 3.2 / viewD)) * (H < 420 ? 0.8 : 1));
     return u;
   }
   function drawPoints(m, t, o = {}) {
     if (!m || !m.count) return; const u = use(P_POINT, t);
-    gl.uniform1f(u.uLift, o.lift || 0); gl.uniform1f(u.uReveal, o.reveal ?? 1); gl.uniform1f(u.uSunMix, o.sun || 0); gl.uniform1f(u.uTwinkle, o.twinkle ?? 0.25); gl.uniform1f(u.uWave, o.wave || 0); gl.uniform3fv(u.uSun, SUN);
+    gl.uniform1f(u.uLift, o.lift || 0); gl.uniform1f(u.uReveal, o.reveal ?? 1); gl.uniform1f(u.uSunMix, o.sun || 0); gl.uniform1f(u.uTwinkle, o.twinkle ?? 0.25); gl.uniform1f(u.uWave, o.wave || 0); gl.uniform1f(u.uAlpha, o.alpha ?? 1); gl.uniform3fv(u.uSun, SUN);
     gl.bindVertexArray(m.vao); gl.drawArrays(gl.POINTS, 0, m.count);
   }
   function drawLines(m, t, o = {}) {
@@ -1874,10 +1894,14 @@
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
 
     if (PLANET !== "earth") drawBody(t); else {
+    const painted = L.paint.on && PAINT.tex.ready;
+    if (L.paint.on) wantPaint();
+    if (painted) drawSphere(PAINT.tex, [0, 0, 0], 1, IDENT, SUN, 2, 0.16);       // the painted Earth, under everything else
     drawLines(M.grid, t, { tint: [0.2, 0.7, 1], gradF: 4, gradMix: 0.6 });
-    if (L.temp.on && live && M.temp) drawPoints(M.temp, t, { reveal, twinkle: 0.2 });      // temperature recolours the land and sea dots
+    if (L.temp.on && live && M.temp) drawPoints(M.temp, t, { reveal, twinkle: 0.2, alpha: painted ? 0.55 : 1 });      // temperature recolours the land and sea dots
+    else if (painted) drawPoints(M.land, t, { reveal, sun: 1, twinkle: 0.3, wave: 1, alpha: 0.12 });       // over the painting, the dots fade back to a faint shimmer
     else { drawPoints(M.sea, t, { reveal, sun: 1, twinkle: 0.7, wave: 1.6 }); drawPoints(M.land, t, { reveal, sun: 1, twinkle: 0.3, wave: 1 }); }
-    drawLines(M.coast, t, { lift: 0.0005, tint: [0.25, 0.9, 1], gradF: 5, gradMix: 0.7, pulse: 0.5, freq: 1.5, speed: 0.12, hot: [0.8, 1, 1] });
+    drawLines(M.coast, t, { lift: 0.0005, tint: [0.25, 0.9, 1], gradF: 5, gradMix: 0.7, pulse: painted ? 0 : 0.5, freq: 1.5, speed: 0.12, hot: [0.8, 1, 1] });   // over the painting, a steady outline
     if (L.pop.on) drawPoints(M.lights, t, { lift: 0.0008, sun: 2, twinkle: 0.5 });
     if (L.roads.on) { stepRoadFlow(t); drawLines(M.roads, t, { lift: 0.001, pulse: 1, freq: 28, speed: 0.55, hot: [1, 0.95, 0.7], tint: [1, 0.3, 0.45], gradF: 30 }); drawPoints(M.roadFlow, t, { lift: 0.0016, twinkle: 0.25 }); drawPoints(M.roadLive, t, { lift: 0.0022, twinkle: 0.6 }); }
     if (L.rail.on) drawLines(M.rails, t, { lift: 0.0012, pulse: 1, freq: 20, speed: 0.4, hot: [0.95, 1, 0.7], tint: [0.2, 0.95, 0.75], gradF: 24 });
