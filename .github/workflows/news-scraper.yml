@@ -4,10 +4,9 @@
 name: Tenshi Scraper
 run-name: Tenshi Scraper (${{ github.event_name == 'push' && 'from the Tenshi Editor' || 'run by hand' }})
 
+# Run by hand only since 2026-12-11: the News page was taken down (it answers 410 Gone). The editor's button no
+# longer starts it.
 on:
-  push:
-    branches: [tenshi-cms]
-    paths: ["data/scrape-request.json"]
   workflow_dispatch:
 
 permissions:

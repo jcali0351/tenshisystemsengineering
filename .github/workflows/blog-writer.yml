@@ -4,10 +4,9 @@
 name: Tenshi Blog Writer
 run-name: Tenshi Blog Writer (${{ github.event_name == 'push' && 'from the Tenshi Editor' || 'run by hand' }})
 
+# Run by hand only since 2026-12-11: the site is now just the World Pulse homepage (plus launch, legal and the CMS),
+# and the blog pages were taken down (they answer 410 Gone). The editor's button no longer starts it.
 on:
-  push:
-    branches: [tenshi-cms]
-    paths: ["data/blog-request.json"]
   workflow_dispatch:
     inputs:
       posts:
