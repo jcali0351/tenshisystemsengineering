@@ -51,7 +51,10 @@
     font-size: 24px !important;
     line-height: 1.08 !important; font-size:19px; letter-spacing:.06em; text-transform:uppercase; font-weight:700; background:linear-gradient(90deg,#fff,var(--violet) 55%,var(--pink)); -webkit-background-clip:text; background-clip:text; color:transparent; }
   #brand p { color:var(--mute); font-size:11.5px; margin-top:2px; }
-  #clock { margin-top:6px; font-size:11px; color:var(--cyan); display:flex; align-items:center; gap:7px; }
+  #clock { margin-top:6px; font-size:11px; color:var(--cyan); display:flex; align-items:center; gap:7px; flex-wrap:wrap; }
+  #utc { letter-spacing:.06em; }
+  #sunrs { flex-basis:100%; padding-left:14px; font-size:10px; letter-spacing:.06em; color:#ffd27a; cursor:help; }
+  #sunrs[hidden] { display:none; }
   .dot { width:7px; height:7px; border-radius:50%; background:var(--mute); flex:none; }
   .dot.live { background:var(--up); box-shadow:0 0 8px var(--up); animation:blink 1.6s infinite; }
   .dot.delay { background:#fbbf24; box-shadow:0 0 6px #fbbf24; }
@@ -924,7 +927,7 @@
   <h1>Tenshi Systems</h1>
   <p>Custom software, AI systems &amp; real-time 3D web platforms &mdash; demonstrated live on World Pulse.</p>
   <div class="ts-caps"><span>AI Systems</span><span>Software</span><span>Web &amp; Cloud</span><span>3D Data</span></div>
-  <div id="clock" class="mono"><span class="dot live"></span><span id="utc">--:--:-- UTC</span></div>
+  <div id="clock" class="mono"><span class="dot live"></span><span id="utc">ZULU HOURS --:--:--</span><span id="sunrs" hidden></span></div>
   <div id="ts-coords" class="mono" aria-label="Live center coordinates"><div><span>LAT</span><b id="tsLat">00.0000&deg; N</b></div><div><span>LON</span><b id="tsLon">000.0000&deg; W</b></div><div><span>ALT</span><b id="tsAlt">-- km</b></div></div>
   <div id="ts-pixwrap" aria-label="Digital pixel world map telemetry"><canvas id="ts-pixmap" width="624" height="216"></canvas><div class="ts-pixbar"><span>SYS://NET-MAP <b id="tsPixNode">TRACKING</b></span><span id="tsPixPkt">PKT 84.2k/s<i class="ts-pixcur"></i></span></div></div>
   <div id="stat" aria-live="off"><b id="statN" class="mono"></b><span id="statL"></span></div>
@@ -1029,7 +1032,7 @@
 <section id="board" class="glass" hidden aria-label="Markets today"></section>
 <div id="ticker"><div id="tape" class="mono"></div></div>
 <div id="msg"></div>
-<script src="viz/world-pulse.js?v=20261211nodots"></script>
+<script src="viz/world-pulse.js?v=20261211zulu"></script>
 
 <script>
 (function () {

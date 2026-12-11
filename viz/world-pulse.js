@@ -2436,6 +2436,28 @@
 
   let SUN = sunDir(), last = now(), frame = 0, coverSkip = 0;
   gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.clearColor(0.02, 0.012, 0.05, 1);
+  /* ---------- the clock: Zulu (UTC) time, and sunrise and sunset under the crosshair ----------
+     The sunrise equation (NOAA's simplified form, good to a minute or two), for the point at the centre of the view, today
+     in UTC; the times are Zulu too. Near the poles it says when the sun stays up or down all day. On the Moon and Mars the
+     line stands down (their days are another story). */
+  function sunTimes(lat, lon, ms) {
+    const s = (d) => Math.sin(d * DEG), n = Math.floor(ms / 86400000 + 2440587.5 - 2451545 + 0.0008), J = n - lon / 360;
+    const M = (357.5291 + 0.98560028 * J) % 360, C = 1.9148 * s(M) + 0.02 * s(2 * M) + 0.0003 * s(3 * M), lam = (M + C + 282.9372) % 360;
+    const Jt = 2451545 + J + 0.0053 * s(M) - 0.0069 * s(2 * lam), dec = Math.asin(s(lam) * s(23.44)), cw = (s(-0.833) - s(lat) * Math.sin(dec)) / (Math.cos(lat * DEG) * Math.cos(dec));
+    if (cw > 1) return { down: true }; if (cw < -1) return { up: true };
+    const w = Math.acos(cw) / DEG, z = (jd) => new Date((jd - 2440587.5) * 86400000).toISOString().slice(11, 16) + "Z";
+    return { rise: z(Jt - w / 360), set: z(Jt + w / 360) };
+  }
+  let clockSun = "";
+  function updateClock() {
+    $("#utc").textContent = "ZULU HOURS " + new Date().toISOString().slice(11, 19);
+    const el = $("#sunrs"); if (!el) return;
+    let txt = "";
+    if (PLANET === "earth" && !replay.on) { const lat = Math.max(-89.9, Math.min(89.9, cam.lat)), lon = wrapLon(cam.lon), t = sunTimes(lat, lon, Date.now());
+      txt = t.up ? "SUN UP ALL DAY HERE" : t.down ? "SUN DOWN ALL DAY HERE" : `SUNRISE ${t.rise} · SUNSET ${t.set}`;
+      el.title = `At the crosshair, ${Math.abs(lat).toFixed(1)}°${lat >= 0 ? "N" : "S"} ${Math.abs(lon).toFixed(1)}°${lon >= 0 ? "E" : "W"}, today, in Zulu (UTC) time`; }
+    if (txt !== clockSun) { clockSun = txt; el.textContent = txt; el.hidden = !txt; }
+  }
   function tick() {
     requestAnimationFrame(tick);
     if (document.hidden) { last = now(); return; }
@@ -2446,8 +2468,8 @@
     if (canvas.clientWidth !== W || canvas.clientHeight !== H) resize();
     updateTour(dt); updateFollow(); updateReplay(dt); updateCamera(dt);
     if (world) reveal = Math.min(1, reveal + dt / 2.4);
-    if (frame % 120 === 1) { if (!replay.on && PLANET === "earth") SUN = sunDir(); $("#utc").textContent = new Date().toISOString().slice(11, 19) + " UTC"; }
-    else if (frame % 20 === 0) $("#utc").textContent = new Date().toISOString().slice(11, 19) + " UTC";
+    if (frame % 120 === 1) { if (!replay.on && PLANET === "earth") SUN = sunDir(); updateClock(); }
+    else if (frame % 20 === 0) updateClock();
     const live = !replay.on;                                       // live-only layers are hidden during the replay
     { const ms = live ? Date.now() : replayTime(); updateSky(ms); updateMoon(ms); }
     const moonView = L.moon.on && PLANET === "earth" ? moonOnScreen() : null;
