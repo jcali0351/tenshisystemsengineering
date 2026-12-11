@@ -1981,9 +1981,7 @@
   seekBox.querySelector(".sk-x").onclick = closeSeek;
   addEventListener("keydown", (e) => { const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement && document.activeElement.tagName) || (document.activeElement && document.activeElement.isContentEditable);
     if (!typing && (e.key === "/" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k")) && !EMBED) { e.preventDefault(); openSeek(); } });
-  if ($("#acts") && !EMBED) { const b = document.createElement("button"); b.type = "button"; b.id = "skBtn"; b.innerHTML = "&#8981; Search"; b.onclick = () => (seekBox.hidden ? openSeek() : closeSeek()); $("#acts").prepend(b);
-    const fab = document.createElement("button"); fab.type = "button"; fab.id = "skFab"; fab.className = "glass"; fab.setAttribute("aria-label", "Search the globe"); fab.innerHTML = "&#8981;"; fab.onclick = openSeek; document.body.appendChild(fab);
-    const bar = document.createElement("button"); bar.type = "button"; bar.id = "skBar"; bar.className = "glass"; bar.innerHTML = `<span class="g">&#8981;</span><span class="w">Search flights, ships, satellites, places&hellip;</span><kbd>/</kbd>`; bar.onclick = openSeek; document.body.appendChild(bar); }   // computers: always in sight at the top   // phones: the header is folded, so a round button of its own
+  if ($("#acts") && !EMBED) { const b = document.createElement("button"); b.type = "button"; b.id = "skBtn"; b.innerHTML = "&#8981; Search"; b.onclick = () => (seekBox.hidden ? openSeek() : closeSeek()); $("#acts").prepend(b); }   // search lives behind this button (and / or Ctrl+K)
 
   /* ---------- focus: one layer on its own, the rest back when you leave ---------- */
   const BASE = new Set(["paint", "land"]); let focusSaved = null;

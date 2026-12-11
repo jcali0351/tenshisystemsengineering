@@ -168,17 +168,7 @@
   #focusBar { position:fixed; top:14px; left:50%; transform:translateX(-50%); z-index:28; display:flex; align-items:center; gap:12px; padding:7px 8px 7px 14px; font-size:12px; background:rgba(10,6,24,.9); white-space:nowrap; }
   #focusBar button { border:1px solid var(--line); border-radius:99px; background:rgba(94,234,212,.14); color:var(--ink); font:inherit; font-size:11px; font-weight:700; padding:5px 11px; cursor:pointer; }
   @media (max-width:760px) { #focusBar { top:auto; bottom:96px; } }
-  #skFab { display:none; position:fixed; right:12px; bottom:140px; z-index:26; width:46px; height:46px; border-radius:50%; color:var(--cyan); font-size:22px; line-height:1; cursor:pointer; background:rgba(10,6,24,.85); box-shadow:0 0 16px rgba(94,234,212,.3); }
-  @media (max-width:900px), (pointer:coarse) { #skFab { display:block; } }
-  body.away #skFab, body.embed #skFab { display:none; }
   #focusBar[hidden], #seek[hidden] { display:none; }
-  #skBar { display:none; position:fixed; top:14px; left:50%; transform:translateX(-50%); z-index:24; align-items:center; gap:9px; width:min(360px, calc(100vw - 780px)); min-width:190px; padding:8px 10px 8px 14px; border-radius:99px; color:var(--mute); font:inherit; font-size:12.5px; cursor:text; background:rgba(10,6,24,.72); border:1px solid rgba(94,234,212,.35); box-shadow:0 0 18px rgba(94,234,212,.15); }
-  #skBar:hover { color:var(--ink); border-color:rgba(94,234,212,.7); box-shadow:0 0 22px rgba(94,234,212,.3); }
-  #skBar .g { color:var(--cyan); font-size:16px; }
-  #skBar .w { flex:1; text-align:left; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  #skBar kbd { font:11px ui-monospace,Consolas,monospace; color:var(--mute); border:1px solid var(--line); border-radius:5px; padding:1px 6px; }
-  @media (min-width:901px) and (pointer:fine) { #skBar { display:flex; } #focusBar { top:62px; } }
-  body.away #skBar, body.embed #skBar { display:none; }
   /* "Right now on Earth": the briefing card */
   #brief { position:relative; width:min(520px,100%); pointer-events:auto; padding:12px 44px 12px 14px; background:rgba(10,6,24,.88); max-height:min(56vh,520px); overflow-y:auto; }
   #brief[hidden] { display:none; }
@@ -378,6 +368,6 @@
 <section id="board" class="glass" hidden aria-label="Markets today"></section>
 <div id="ticker"><button id="boardBtn" class="tag" type="button" hidden><span class="dot delay"></span>Markets &#9652;</button><button id="surfBtn" class="tag" type="button" hidden>Surf report &#9652;</button><div id="tape" class="mono"></div></div>
 <div id="msg"></div>
-<script src="world-pulse.js?v=20261211term"></script>
+<script src="world-pulse.js?v=20261211tuck"></script>
 </body>
 </html>
