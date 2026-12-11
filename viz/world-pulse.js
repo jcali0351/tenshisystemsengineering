@@ -300,7 +300,9 @@
   // Keep it smooth: if the page runs below about 40 frames a second, draw at a lower resolution, one step at a time.
   // If a step doesn't help (the browser caps the frame rate, e.g. battery saver), undo it and stop trying.
   const perf = { n: 0, sum: 0, wait: 7, prev: 0, prevQ: 1, tried: false, lock: false };
+  let FPS = 60;
   function watchPerf(raw) {
+    if (raw > 0 && raw < 0.5) FPS = FPS * 0.96 + (1 / raw) * 0.04;
     if (perf.lock || raw > 0.25) return;
     if (perf.wait > 0) { perf.wait -= raw; return; }
     perf.sum += raw; if (++perf.n < 90) return;
@@ -1522,7 +1524,7 @@
       dropPicks("quake");
       for (const f of j.features || []) {
         const c = f.geometry?.coordinates, m = f.properties?.mag; if (!c || !(m > 0)) continue;
-        const k = { m, lon: c[0], lat: c[1], place: f.properties.place || "", time: f.properties.time }; list.push(k);
+        const k = { m, lon: c[0], lat: c[1], depth: c[2], place: f.properties.place || "", time: f.properties.time }; list.push(k);
         if (m >= 4.5) big++;
         if (!top || m > top.m) top = k;
         picks.push({ p: ll(c[0], c[1]), layer: "quakes", live: "quake", time: k.time, kind: `Earthquake · magnitude ${m.toFixed(1)}`, title: k.place || "Earthquake", sub: `${new Date(k.time).toISOString().slice(11, 16)} UTC · ${Math.round(c[2])} km deep` });
@@ -1549,7 +1551,7 @@
         { const rank = storm ? 3 : k[0] === "Volcano" ? 2 : k[0] === "Wildfire" ? 1 : 0; if (rank && (!top || rank > top.rank)) top = { rank, kind: k[0], lon, lat, title: e.title }; }
         picks.push({ p, layer: "events", live: "eonet", kind: k[0] + " · active", title: e.title, sub: (g.date || "").slice(0, 10) + " · NASA EONET" });
       }
-      S.event = top; dyn("eonet").set(a); L.events.count(Object.values(n).reduce((x, y) => x + y, 0));
+      S.event = top; S.eventKinds = n; dyn("eonet").set(a); L.events.count(Object.values(n).reduce((x, y) => x + y, 0));
       L.events.status("live", Object.entries(n).map(([k, v]) => `${v} ${k.toLowerCase()}${v > 1 ? "s" : ""}`).join(" · ") + " · NASA EONET");
     } catch (e) { if (!M.eonet) L.events.status("off", "live feed not reachable right now"); }
     setTimeout(pollEvents, 30 * 60000);
@@ -2218,6 +2220,29 @@
     if (frame % 90 === 0) renderFollow();
   }
   function refreshFollowBtn() { const b = tip.querySelector(".ic-fo"); if (b) b.textContent = follow.o && sel && follow.o.title === sel.title ? "Stop following" : "◎ Follow it"; }
+
+  /* ---------- live figures for the page around the globe (the homepage terminal prints them) ---------- */
+  window._wpLive = () => {
+    const t = now(), out = { at: new Date().toISOString(), fps: Math.round(FPS), q: Math.round(Q * 100) / 100 };
+    out.cam = { lat: cam.lat, lon: wrapLon(cam.lon), km: Math.round((cam.dist - 1) * 6371) };
+    out.planes = { n: planes.map.size, snapAt: snapAt || null, live: now() - liveAt < 40 };
+    if (planes.map.size > 30) { const n = new Array(HUBS.length).fill(0); for (const m of planes.map.values()) { const p = norm(moverPos(m, t)); for (let i = 0; i < HUBV.length; i++) if (dot(p, HUBV[i]) > 0.99736) n[i]++; }
+      const i = n.indexOf(Math.max(...n)); out.busiest = { name: HUBS[i][2], n: n[i] }; }
+    out.ships = ships.map.size; out.trains = trains.map.size; out.sats = SATS.length;
+    const im = iss.map.get("iss"); if (im) { const p = moverPos(im, t), [lon, lat] = lonlat(p); let near = null, nd = 1e9; for (const h of HUBS) { const d = kmTo(p, ll(h[1], h[0])); if (d < nd) { nd = d; near = h[2]; } }
+      out.iss = { lat, lon, km: Math.round(im.alt * 6371), kmh: (/([\d,]+) km\/h/.exec(im.sub || "") || [])[1] || "27,600", near, nearKm: Math.round(nd) }; }
+    out.quakes = S.quakes || 0; if (S.quake) out.quake = { m: S.quake.m, place: S.quake.place, time: S.quake.time, depth: Math.round(S.quake.depth || 0), lat: S.quake.lat, lon: S.quake.lon };
+    if (S.eventKinds) out.events = S.eventKinds; if (S.event) out.event = S.event.title;
+    if (S.jet) out.jet = S.jet; if (S.swell) out.swell = { m: S.swell.m, s: S.swell.s, lat: S.swell.lat, lon: S.swell.lon }; if (S.aurora) out.aurora = S.aurora.v; if (S.rain != null) out.rain = S.rain;
+    if (S.cur) out.current = { sp: S.cur.sp };
+    if (STOCKS) out.exchanges = { open: STOCKS.exchanges.filter((x) => x.open).length, all: STOCKS.exchanges.length };
+    if (MK) { let q = null; for (const x of MK.quotes) if (PIN[x.sym] && x.pct != null && !x.stale && (!q || Math.abs(x.pct) > Math.abs(q.pct))) q = x; if (q) out.move = { name: PIN[q.sym][2], pct: q.pct }; }
+    if (world) { out.cables = (world.cables || []).length; out.dcs = (world.dcs || []).length; out.bases = (world.bases || []).length; out.airports = (world.airports || []).length;
+      if (world.power) { out.plants = world.power.length; out.gw = Math.round(world.power.reduce((a, x) => a + x[2], 0) / 1000); } }
+    { const [sl, sd] = lonlat(SUN); out.sun = { lat: sd, lon: sl }; }
+    out.layers = LAYERS.filter((l) => l.on).length; out.layersAll = LAYERS.length;
+    return out;
+  };
 
   /* ---------- what's above me: satellites, aircraft and the space station over the visitor's own spot ---------- */
   const me = { on: false, p: null, lon: 0, lat: 0, src: "", pass: null }, meEl = $("#meDot");

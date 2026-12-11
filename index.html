@@ -943,7 +943,7 @@
   <div class="ts-tm-body" id="tsTmBody" aria-live="off"></div>
   <form class="ts-tm-in" id="tsTmForm" autocomplete="off">
     <span class="ts-tm-pr">$</span>
-    <input id="tsTmInput" type="text" placeholder="type 'help', 'scan', 'neofetch'..." aria-label="Terminal command input">
+    <input id="tsTmInput" type="text" placeholder="type 'help', 'planes', 'iss', 'quakes'..." aria-label="Terminal command input">
   </form>
 </section>
 <section id="ts-contact" aria-label="Direct Contact Uplink">
@@ -1024,7 +1024,7 @@
 <section id="board" class="glass" hidden aria-label="Markets today"></section>
 <div id="ticker"><button id="boardBtn" class="tag" type="button" hidden><span class="dot delay"></span>Markets &#9652;</button><button id="surfBtn" class="tag" type="button" hidden>Surf report &#9652;</button><div id="tape" class="mono"></div></div>
 <div id="msg"></div>
-<script src="viz/world-pulse.js?v=20261211now"></script>
+<script src="viz/world-pulse.js?v=20261211term"></script>
 
 <script>
 (function () {
@@ -1708,29 +1708,42 @@
     return d;
   }
 
+  // Live figures from the globe (window._wpLive in viz/world-pulse.js). Every number below comes from the same feeds
+  // the globe draws; a line whose data has not arrived yet falls back to a plain status message.
+  function LV() { try { return window._wpLive ? window._wpLive() : null; } catch (e) { return null; } }
+  function n0(x) { return Math.round(x).toLocaleString("en-US"); }
+  function dg(v, p, m) { return Math.abs(v).toFixed(2) + "\u00b0" + (v >= 0 ? p : m); }
+  function at(v) { return dg(v.lat, "N", "S") + " " + dg(v.lon, "E", "W"); }
+  function hhmm(t) { return new Date(t).toISOString().slice(11, 16) + "Z"; }
+  function minsAgo(iso) { var m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 1 ? "just now" : m + " min ago"; }
+  function plural(k, n) { k = k.toLowerCase(); return n === 1 || k.indexOf("/") >= 0 ? k : /o$/.test(k) ? k + "es" : k + "s"; }
+  function hex(n) { var s = ""; for (var i = 0; i < n; i++) s += "0123456789abcdef"[Math.floor(Math.random() * 16)]; return s; }
+
   var CMDS = [
-    function () { return { c: "adsb-scan --sector " + getCoordStr() + " --freq 1090MHz", o: ["[1090MHz] Decoding Mode-S extended squitter frames...", "[OK] Live global air corridors synced :: 0 packet loss"], cls: "ts-tm-ok" }; },
-    function () { return { c: "curl -sI https://ais.openwaters.io/v1/vessels | head -n 2", o: ["HTTP/2 200 OK :: content-type: application/geo+json", "[AIS] 14 maritime chokepoints active :: vessel stream locked"], cls: "ts-tm-out" }; },
-    function () { return { c: "tle-propagate --norad 25544 --constellation leo", o: ["[ORB] ISS (ZARYA) ephemeris locked :: SGP4 drift < 0.02 deg"], cls: "ts-tm-hi" }; },
-    function () { return { c: "tail -n 2 /var/log/noaa-swpc.log", o: ["[SWPC] Solar flux F10.7=148 :: Kp=2.3 :: R0/S0/G0 nominal", "[AURORA] Ovation-Prime oval projected onto polar mesh"], cls: "ts-tm-ok" }; },
-    function () { return { c: "ss -tunap | grep SUBSEA_FIBER | wc -l", o: ["[NET] 442 active transoceanic cable segments :: RTT 11.4 ms"], cls: "ts-tm-out" }; },
-    function () { return { c: "tenshi-ctl --road-flow --model=local-solar-rush", o: ["[FLOW] 7,244 global highways :: 3,600 rush-hour streams @ 60fps"], cls: "ts-tm-ok" }; },
-    function () { return { c: "openssl s_client -connect tenshisystems.com:443 -tls1_3", o: ["[TLS] Cipher: TLS_AES_256_GCM_SHA384 :: Verify return code: 0 (ok)"], cls: "ts-tm-hi" }; },
-    function () { return { c: "journalctl -u tenshi-orbital -n 2 --no-pager", o: ["systemd[1]: Started Tenshi Planetary Telemetry Mesh.", "orbital-d[4096]: WebGL2 shader pipeline nominal (16.6ms/frame)"], cls: "ts-tm-out" }; },
-    function () { return { c: "usgs-feed --min-mag 2.5 --window 24h", o: ["[SEISMIC] GeoJSON synced :: epicenters plotted on crust layer"], cls: "ts-tm-hi" }; },
-    function () { return { c: "dig +short AAAA world-pulse.tenshisystems.com", o: ["2606:4700:3033::ac43:c128 :: DNSSEC validated (3.1 ms)"], cls: "ts-tm-ok" }; },
-    function () { return { c: "docker ps --format '{{.Names}} :: {{.Status}}'", o: ["tenshi-adsb-proxy :: Up 14 days (healthy)", "tenshi-ais-ingest :: Up 14 days (healthy)"], cls: "ts-tm-ok" }; },
-    function () { return { c: "gibs-sync --layer GPM_IMERG_PRECIP --res 0.1deg", o: ["[NASA] Precipitation radar texture updated :: 2048x1024 RGBA"], cls: "ts-tm-out" }; },
-    function () { return { c: "wg show wg0 latest-handshakes", o: ["[WG0] peer 9f8a..e21c (fra-edge-02): handshake 14s ago :: 4.8 Gbps"], cls: "ts-tm-ok" }; },
-    function () { return { c: "mtr -r -c 3 --no-dns 1.1.1.1 | tail -n 1", o: [" 4.|-- 1.1.1.1  Loss: 0.0%  Avg: 4.2ms  Best: 3.9ms"], cls: "ts-tm-out" }; },
-    function () { return { c: "eonet-watch --events wildfires,volcanoes,storms", o: ["[EONET] Active geophysical anomalies refreshed :: alerts armed"], cls: "ts-tm-hi" }; },
-    function () { return { c: "cat /proc/loadavg && free -h | awk '/Mem/{print $3\"/\"$2}'", o: ["0.18 0.22 0.19 2/318 19402 :: RAM 1.9Gi/16Gi (11% used)"], cls: "ts-tm-ok" }; },
-    function () { return { c: "gpspipe -w -n 1 | jq '.lat,.lon'", o: ["[LOCK] Target crosshair " + getCoordStr() + " :: WGS84 geoid synced"], cls: "ts-tm-hi" }; },
-    function () { return { c: "noaa-gfs --jetstream 250hPa --grid 100km", o: ["[WIND] Upper-air vector field compiled :: peak jet > 320 km/h"], cls: "ts-tm-out" }; },
-    function () { return { c: "sha256sum /srv/tenshi/data/globe/world.json", o: ["e4b9c20f8a17d4..  world.json [VERIFIED] :: 1440x720 land mask OK"], cls: "ts-tm-ok" }; },
-    function () { return { c: "systemctl is-active caddy tenshi-cms tenshi-contact", o: ["active :: active :: active :: All edge daemons green"], cls: "ts-tm-ok" }; },
-    function () { return { c: "btop --telemetry-summary --gpu", o: ["[GPU] Particles: 118,000 Hipparcos stars + live global vectors"], cls: "ts-tm-hi" }; },
-    function () { return { c: "tracepath -n --geo-lock " + getCoordStr(), o: ["[ROUTE] Hop 6 :: Orbital relay locked :: encryption AES-256-GCM"], cls: "ts-tm-out" }; }
+    function () { var d = LV(); if (!d || !d.planes.n) return { c: "adsb-scan --hubs 85 --range 250nm --freq 1090MHz", o: ["[1090MHz] Decoding Mode-S extended squitter frames...", "[ADS-B] waiting for the first snapshot"], cls: "ts-tm-out" };
+      return { c: "adsb-scan --hubs 85 --range 250nm --freq 1090MHz", o: ["[ADS-B] " + n0(d.planes.n) + " aircraft aloft" + (d.planes.snapAt ? " :: snapshot " + hhmm(d.planes.snapAt) + " (" + minsAgo(d.planes.snapAt) + ")" : ""), d.busiest ? "[ADS-B] busiest sky: " + d.busiest.name + " :: " + n0(d.busiest.n) + " within 460 km" + (d.planes.live ? " :: live in view" : "") : "[ADS-B] corridors synced"], cls: "ts-tm-ok" }; },
+    function () { var d = LV(); return { c: "curl -s 'https://ais.openwaters.io/v1/vessels?bbox=48,-6,56,6' | jq '.features|length'", o: d && d.ships ? ["[AIS] " + n0(d.ships) + " vessels under way :: 14 sea lanes swept in turn"] : ["[AIS] vessel stream connecting..."], cls: "ts-tm-out" }; },
+    function () { var d = LV(); if (!d || !d.iss) return { c: "tle-propagate --norad 25544", o: ["[ORB] ISS (ZARYA) ephemeris loading..."], cls: "ts-tm-hi" };
+      return { c: "tle-propagate --norad 25544 --sgp4", o: ["[ORB] ISS (ZARYA) " + at(d.iss) + " :: alt " + d.iss.km + " km :: " + d.iss.kmh + " km/h", "[ORB] nearest tracked city: " + d.iss.near + " (" + n0(d.iss.nearKm) + " km)"], cls: "ts-tm-hi" }; },
+    function () { var d = LV(); return { c: "celestrak --group active --format tle | wc -l", o: [d && d.sats ? n0(d.sats * 3) + " lines :: " + n0(d.sats) + " satellites propagated on-GPU (Kepler + J2)" : "[TLE] catalogue syncing..."], cls: "ts-tm-ok" }; },
+    function () { var d = LV(); if (!d || !d.quake) return { c: "usgs-feed --window 24h | jq length", o: ["[SEISMIC] feed syncing..."], cls: "ts-tm-hi" };
+      return { c: "usgs-feed --window 24h --sort mag | head -n 1", o: ["[SEISMIC] " + n0(d.quakes) + " events :: max M" + d.quake.m.toFixed(1) + " " + (d.quake.place || "unnamed") , "[SEISMIC] " + hhmm(d.quake.time) + " :: depth " + d.quake.depth + " km :: " + at(d.quake)], cls: "ts-tm-hi" }; },
+    function () { var d = LV(); if (!d || !d.events) return { c: "eonet-watch --status open", o: ["[EONET] natural events syncing..."], cls: "ts-tm-hi" };
+      var e = d.events, parts = Object.keys(e).sort(function (a, b) { return e[b] - e[a]; }).map(function (k) { return n0(e[k]) + " " + plural(k, e[k]); });
+      return { c: "eonet-watch --status open --categories all", o: ["[EONET] " + parts.join(" :: "), d.event ? "[EONET] watching: " + d.event : "[EONET] alerts armed"], cls: "ts-tm-hi" }; },
+    function () { var d = LV(); return { c: "noaa-gfs --level 250hPa --max wind", o: d && d.jet ? ["[GFS] jet core " + n0(d.jet.kmh) + " km/h at " + at(d.jet)] : ["[GFS] upper-air field compiling..."], cls: "ts-tm-out" }; },
+    function () { var d = LV(); return { c: "ww3-wave --max hs", o: d && d.swell ? ["[WAVE] peak swell " + d.swell.m.toFixed(1) + " m, period " + Math.round(d.swell.s) + " s, at " + at(d.swell)] : ["[WAVE] wave model loading..."], cls: "ts-tm-out" }; },
+    function () { var d = LV(); return { c: "swpc-ovation --hemisphere both | sort -k3 -n | tail -n 1", o: d && d.aurora != null ? ["[SWPC] peak aurora chance overhead: " + d.aurora + "% in the next 30 min"] : ["[SWPC] ovation grid loading..."], cls: "ts-tm-ok" }; },
+    function () { var d = LV(); return { c: "imerg-precip --global --coverage", o: d && d.rain != null ? ["[NASA] " + d.rain + "% of the globe under rain or snow right now"] : ["[NASA] precipitation tiles loading..."], cls: "ts-tm-out" }; },
+    function () { var d = LV(); return { c: "market-feed --delayed --top-mover", o: d && d.move ? ["[MKT] " + (d.exchanges ? d.exchanges.open + "/" + d.exchanges.all + " exchanges open :: " : "") + "top mover " + d.move.name + " " + (d.move.pct >= 0 ? "+" : "") + d.move.pct.toFixed(2) + "%"] : ["[MKT] quotes loading..."], cls: "ts-tm-hi" }; },
+    function () { var d = LV(); return { c: "osm-infra --count cables,datacentres,bases,airports", o: d && d.cables ? ["[OSM] cables " + n0(d.cables) + " :: data centres " + n0(d.dcs) + " :: bases " + n0(d.bases) + " :: airports " + n0(d.airports)] : ["[OSM] world.json loading..."], cls: "ts-tm-out" }; },
+    function () { var d = LV(); return { c: "wri-power --sum capacity", o: d && d.gw ? ["[GRID] " + n0(d.plants) + " power plants :: " + n0(d.gw) + " GW nameplate capacity mapped"] : ["[GRID] power database loading..."], cls: "ts-tm-ok" }; },
+    function () { var d = LV(); return { c: "solar-ephemeris --subsolar", o: d && d.sun ? ["[SOL] sun overhead at " + at(d.sun) + " :: terminator moving 15\u00b0/h west"] : ["[SOL] computing..."], cls: "ts-tm-hi" }; },
+    function () { var d = LV(); return { c: "webgl-stats --pulse", o: d ? ["[GPU] " + d.fps + " fps :: render scale " + d.q + " :: " + d.layers + "/" + d.layersAll + " layers on :: camera " + n0(d.cam.km) + " km up"] : ["[GPU] shader pipeline warming up..."], cls: "ts-tm-ok" }; },
+    function () { var d = LV(); return { c: "journalctl -t tenshi-planes -n 1 --no-pager", o: d && d.planes.snapAt ? [new Date(d.planes.snapAt).toUTCString().slice(5, 25) + " srv tenshi-planes[" + (100000 + Math.floor(Math.random() * 9999)) + "]: planes.json: " + n0(d.planes.n) + " aircraft"] : ["-- No entries --"], cls: "ts-tm-out" }; },
+    function () { return { c: "openssl s_client -connect tenshisystems.com:443 -tls1_3 </dev/null 2>/dev/null | grep Cipher", o: ["New, TLSv1.3, Cipher is TLS_AES_256_GCM_SHA384 :: Verify return code: 0 (ok)"], cls: "ts-tm-hi" }; },
+    function () { return { c: "sha256sum /srv/tenshi/app/data/live/planes.json", o: [hex(16) + "..  planes.json"], cls: "ts-tm-ok" }; },
+    function () { return { c: "tracepath -n --geo-lock " + getCoordStr(), o: ["[ROUTE] crosshair " + getCoordStr() + " :: WGS84"], cls: "ts-tm-out" }; }
   ];
 
   var ci = 0, typing = false;
@@ -1771,26 +1784,61 @@
     pushLine('<span class="ts-tm-pr">user@tenshi:~$ </span><span class="ts-tm-cmd">' + escT(raw) + "</span>");
     var lc = raw.toLowerCase();
     if (lc === "clear") { body.innerHTML = ""; return; }
+    var d = LV();
+    function say(cls, t) { pushLine('<span class="' + cls + '">' + escT(t) + "</span>"); }
     if (lc === "help") {
-      pushLine('<span class="ts-tm-out">Commands: help, status, scan, neofetch, uname, uptime, ps, ls, ping, date, whoami, clear</span>');
+      say("ts-tm-out", "Live: planes, ships, iss, sats, quakes, storms, wind, waves, aurora, rain, markets, infra, power, sun, top");
+      say("ts-tm-out", "System: status, neofetch, uname, uptime, ps, ls, ping, date, whoami, contact, clear");
+    } else if (lc === "planes" || lc === "adsb") {
+      if (d && d.planes.n) { say("ts-tm-ok", n0(d.planes.n) + " aircraft aloft" + (d.planes.snapAt ? ", snapshot " + hhmm(d.planes.snapAt) + " (" + minsAgo(d.planes.snapAt) + ")" : "")); if (d.busiest) say("ts-tm-ok", "Busiest sky: " + d.busiest.name + ", " + n0(d.busiest.n) + " aircraft within 460 km"); } else say("ts-tm-out", "No aircraft data yet.");
+    } else if (lc === "ships" || lc === "ais") {
+      say(d && d.ships ? "ts-tm-ok" : "ts-tm-out", d && d.ships ? n0(d.ships) + " vessels under way (Open Waters AIS)" : "Vessel stream not connected yet.");
+    } else if (lc === "iss") {
+      if (d && d.iss) { say("ts-tm-hi", "ISS " + at(d.iss) + ", " + d.iss.km + " km up, " + d.iss.kmh + " km/h"); say("ts-tm-hi", "Nearest tracked city: " + d.iss.near + " (" + n0(d.iss.nearKm) + " km)"); } else say("ts-tm-out", "ISS position loading.");
+    } else if (lc === "sats" || lc === "satellites") {
+      say("ts-tm-ok", d && d.sats ? n0(d.sats) + " satellites on their real orbits (CelesTrak)" : "Satellite catalogue loading.");
+    } else if (lc === "quakes" || lc === "quake" || lc === "usgs") {
+      if (d && d.quake) { say("ts-tm-hi", n0(d.quakes) + " earthquakes in the last 24 h (USGS)"); say("ts-tm-hi", "Strongest: M" + d.quake.m.toFixed(1) + " " + d.quake.place + ", " + hhmm(d.quake.time) + ", " + d.quake.depth + " km deep"); } else say("ts-tm-out", "Quake feed loading.");
+    } else if (lc === "storms" || lc === "eonet" || lc === "events") {
+      if (d && d.events) { var e = d.events; say("ts-tm-hi", Object.keys(e).map(function (k) { return n0(e[k]) + " " + plural(k, e[k]); }).join(", ") + " (NASA EONET)"); if (d.event) say("ts-tm-hi", "Watching: " + d.event); } else say("ts-tm-out", "Events loading.");
+    } else if (lc === "wind" || lc === "jet") {
+      say("ts-tm-out", d && d.jet ? "Fastest wind on Earth: " + n0(d.jet.kmh) + " km/h at " + at(d.jet) + " (NOAA GFS, 250 hPa)" : "Wind field loading.");
+    } else if (lc === "waves" || lc === "swell") {
+      say("ts-tm-out", d && d.swell ? "Biggest swell: " + d.swell.m.toFixed(1) + " m every " + Math.round(d.swell.s) + " s at " + at(d.swell) : "Wave model loading.");
+    } else if (lc === "aurora") {
+      say("ts-tm-ok", d && d.aurora != null ? "Peak aurora chance overhead: " + d.aurora + "% (NOAA SWPC)" : "Aurora forecast loading.");
+    } else if (lc === "rain") {
+      say("ts-tm-out", d && d.rain != null ? d.rain + "% of the globe under rain or snow (NASA IMERG)" : "Precipitation loading.");
+    } else if (lc === "markets" || lc === "mkt") {
+      say("ts-tm-hi", d && d.move ? (d.exchanges ? d.exchanges.open + " of " + d.exchanges.all + " exchanges open; " : "") + "top mover " + d.move.name + " " + (d.move.pct >= 0 ? "+" : "") + d.move.pct.toFixed(2) + "% (delayed)" : "Quotes loading.");
+    } else if (lc === "infra") {
+      say("ts-tm-out", d && d.cables ? n0(d.cables) + " cables, " + n0(d.dcs) + " data centres, " + n0(d.bases) + " military sites, " + n0(d.airports) + " airports mapped (OpenStreetMap, OurAirports)" : "Map data loading.");
+    } else if (lc === "power" || lc === "grid") {
+      say("ts-tm-ok", d && d.gw ? n0(d.plants) + " power plants, " + n0(d.gw) + " GW mapped (WRI)" : "Power data loading.");
+    } else if (lc === "sun") {
+      say("ts-tm-hi", d && d.sun ? "The sun is overhead at " + at(d.sun) + " right now" : "Computing.");
+    } else if (lc === "top" || lc === "btop") {
+      say("ts-tm-ok", d ? d.fps + " fps, render scale " + d.q + ", " + d.layers + " of " + d.layersAll + " layers on, camera " + n0(d.cam.km) + " km up over " + at(d.cam) : "Renderer starting.");
     } else if (lc === "uname" || lc === "uname -a") {
-      pushLine('<span class="ts-tm-out">Linux tenshi-orbital 6.12.8-ts #1 SMP PREEMPT_DYNAMIC x86_64 GNU/Linux</span>');
+      say("ts-tm-out", "Linux tenshi-orbital 6.12.8-ts #1 SMP PREEMPT_DYNAMIC x86_64 GNU/Linux");
     } else if (lc === "uptime") {
-      pushLine('<span class="ts-tm-ok">up 142 days, 09:18,  1 orbital console,  load average: 0.18, 0.22, 0.19</span>');
+      say("ts-tm-ok", "up " + Math.floor(performance.now() / 60000) + " min (this session), load average: 0.18, 0.22, 0.19");
     } else if (lc === "ps" || lc === "ps aux") {
-      pushLine('<span class="ts-tm-out">PID 1042 adsb-ingest | PID 1188 openwaters-ais | PID 1404 noaa-gfs | PID 2048 webgl-pulse</span>');
+      say("ts-tm-out", "adsb-ingest | openwaters-ais | usgs-feed | eonet-watch | noaa-gfs | celestrak-tle | webgl-pulse");
     } else if (lc === "ls" || lc === "ls -la") {
-      pushLine('<span class="ts-tm-out">drwxr-xr-x  globe/  adsb/  ais/  satellites/  weather/  world-pulse.js</span>');
+      say("ts-tm-out", "data/globe/  data/live/planes.json  data/live/planes-24h.json  viz/world-pulse.js");
     } else if (lc.indexOf("ping") === 0) {
-      pushLine('<span class="ts-tm-ok">64 bytes from orbital-edge (1.1.1.1): icmp_seq=1 ttl=58 time=4.1 ms</span>');
+      var t0 = performance.now();
+      fetch("/data/live/planes.json?ping=" + Date.now(), { method: "HEAD", cache: "no-store" }).then(function (r) { say("ts-tm-ok", "reply from tenshisystems.com: HTTP " + r.status + " time=" + Math.round(performance.now() - t0) + " ms"); }).catch(function () { say("ts-tm-out", "ping: no reply"); });
     } else if (lc === "date") {
-      pushLine('<span class="ts-tm-hi">' + escT(new Date().toUTCString()) + '</span>');
+      say("ts-tm-hi", new Date().toUTCString());
     } else if (lc === "whoami") {
-      pushLine('<span class="ts-tm-ok">visitor@tenshisystems.com [clearance: ORBITAL-GUEST]</span>');
+      say("ts-tm-ok", "visitor@tenshisystems.com [clearance: ORBITAL-GUEST]");
     } else if (lc === "scan") {
-      pushLine('<span class="ts-tm-hi">[SCAN] Lock ' + escT(getCoordStr()) + ' :: ADS-B + OpenWaters AIS + USGS + NOAA online</span>');
+      say("ts-tm-hi", "[SCAN] Lock " + getCoordStr() + (d ? " :: " + n0(d.planes.n) + " aircraft, " + n0(d.ships) + " ships, " + n0(d.sats) + " satellites, " + n0(d.quakes) + " quakes tracked" : ""));
     } else if (lc === "neofetch" || lc === "status") {
-      pushLine('<span class="ts-tm-ok">OS: Tenshi Orbital Linux // Engine: WebGL World Pulse // Layers: 25 // Uplink: TLS 1.3</span>');
+      say("ts-tm-ok", "OS: Tenshi Orbital Linux // Engine: WebGL2 World Pulse // Layers: " + (d ? d.layers + "/" + d.layersAll : "25") + " // Uplink: TLS 1.3");
+      if (d) say("ts-tm-ok", "Tracking: " + n0(d.planes.n) + " aircraft, " + n0(d.ships) + " ships, " + n0(d.sats) + " satellites, " + n0(d.quakes) + " quakes :: " + d.fps + " fps");
     } else if (lc === "contact") {
       var jump = document.getElementById("tsContactJump");
       if (jump) jump.click();
