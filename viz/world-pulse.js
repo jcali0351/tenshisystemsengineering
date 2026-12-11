@@ -146,7 +146,7 @@
   // it meets the sphere, and looks that spot up in the map, so the picture stays sharp however far you zoom in.
   // uKind 1: Mars (dusty air at the edge, warm dusk); 0: the Moon (airless, hard light).
   const P_BODY = program(`in vec2 aUV; out vec2 vN; void main(){ vN = aUV; gl_Position = vec4(aUV, 0.0, 1.0); }`,
-    `in vec2 vN; uniform sampler2D uTex; uniform vec3 uEye, uC, uSun; uniform mat3 uCamRot, uBody; uniform float uR, uKind, uNight, uFade; uniform vec2 uTan; out vec4 o;
+    `in vec2 vN; uniform sampler2D uTex; uniform vec3 uEye, uC, uSun; uniform mat3 uCamRot, uBody; uniform float uR, uKind, uNight, uFade, uDetA; uniform vec2 uTan; uniform sampler2D uDet; uniform vec4 uBox; out vec4 o;
     void main(){
       vec3 d = uCamRot * normalize(vec3(vN * uTan, -1.0)), oc = uEye - uC;
       float b = dot(oc, d), h = b * b - (dot(oc, oc) - uR * uR);
@@ -156,6 +156,12 @@
       vec2 uv = vec2(u, v), ua = vec2(fract(u + 0.5) - 0.5, v), gx = dFdx(uv), gy = dFdy(uv), ax = dFdx(ua), ay = dFdy(ua);
       if (dot(ax, ax) + dot(ay, ay) < dot(gx, gx) + dot(gy, gy)) { gx = ax; gy = ay; }       // no blurred seam where the map's two ends meet
       vec3 c = textureGrad(uTex, uv, gx, gy).rgb;
+      if (uDetA > 0.0) {                                                            // zoomed in: NASA's sharp picture of the area in view
+        float lo = atan(l.x, l.z) * 57.2957795, la = asin(clamp(l.y, -1.0, 1.0)) * 57.2957795; if (lo < uBox.x - 1.0) lo += 360.0;
+        vec2 q = vec2((lo - uBox.x) / (uBox.z - uBox.x), (uBox.w - la) / (uBox.w - uBox.y));
+        if (q.x > 0.0 && q.x < 1.0 && q.y > 0.0 && q.y < 1.0) {
+          vec3 dc = texture(uDet, q).rgb; float gr = (dc.r + dc.g + dc.b) / 3.0; dc = clamp((vec3(gr) + (dc - gr) * 1.18) * 1.06 + 0.015, 0.0, 1.0);   // the painted map's colour lift
+          float e = min(min(q.x, 1.0 - q.x), min(q.y, 1.0 - q.y)); c = mix(c, dc, uDetA * smoothstep(0.0, 0.07, e)); } }
       float lit = dot(n, uSun), face = max(dot(n, -d), 0.0), rim = pow(1.0 - face, 3.0);
       if (uKind > 1.5) {                                                            // the painted Earth: night side, dusk, sun glint on the sea, blue air at the edge
         float day = smoothstep(-0.1, 0.22, lit), wet = smoothstep(0.04, 0.16, c.b - max(c.r, c.g));
@@ -482,6 +488,36 @@
     img.src = url;
   }
   const IDENT = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+  // Zoomed in, the one-picture painted Earth (about 10 km a pixel) goes soft, so the area in view is fetched sharp from
+  // NASA GIBS (Blue Marble with shaded relief and sea-floor bathymetry, about 0.5 km a pixel) and blended in, with the
+  // painted map's colour lift. A new picture is asked for only when the view moves well away or zooms a lot; two
+  // textures take turns, so the old one stays until the new one is ready.
+  const DET = { a: null, b: null, tex: null, box: null, loading: false, alpha: 0, at: 0 };
+  function detTex() { const t = gl.createTexture(); return { tex: t, ready: false }; }
+  function loadCross(T, url, then) {
+    const img = new Image(); img.crossOrigin = "anonymous";
+    img.onload = () => { gl.bindTexture(gl.TEXTURE_2D, T.tex); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, img); gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      const ext = gl.getExtension("EXT_texture_filter_anisotropic"); if (ext) gl.texParameterf(gl.TEXTURE_2D, ext.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(ext.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+      T.ready = true; then(true); };
+    img.onerror = () => then(false); img.src = url;
+  }
+  function wantDetail(dt) {
+    const near = PLANET === "earth" && L.paint && L.paint.on && !replay.on && cam.dist < 1.95;
+    DET.alpha = DET.tex ? Math.max(0, Math.min(1, DET.alpha + (near ? dt * 1.8 : -dt * 2.5))) : 0;
+    if (!near || DET.loading || now() - DET.at < 0.6) return; DET.at = now();
+    const span = Math.max(5, Math.min(34, (cam.dist - 1) * 40)), lat = Math.max(-80, Math.min(80, cam.lat)), lon = wrapLon(cam.lon), b = DET.box;
+    if (b && Math.abs(wrapLon(lon - (b[0] + b[2]) / 2)) < (b[2] - b[0]) * 0.22 && Math.abs(lat - (b[1] + b[3]) / 2) < (b[3] - b[1]) * 0.22 && Math.abs(span / (b[3] - b[1]) - 1) < 0.45) return;
+    const hl = span / 2, wl = Math.min(90, hl / Math.max(0.25, Math.cos(lat * DEG)) * 1.6);   // a little wider than tall: the screen is
+    let lo0 = lon - wl, lo1 = lon + wl; if (lo0 < -180) { lo1 += -180 - lo0; lo0 = -180; } if (lo1 > 180) { lo0 -= lo1 - 180; lo1 = 180; }
+    const la0 = Math.max(-90, lat - hl), la1 = Math.min(90, lat + hl), PW = 2048, PH = Math.max(256, Math.min(2048, Math.round(PW * (la1 - la0) / (lo1 - lo0) / Math.max(0.25, Math.cos(lat * DEG)))));
+    const url = `https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?SERVICE=WMS&REQUEST=GetMap&VERSION=1.3.0&LAYERS=BlueMarble_ShadedRelief_Bathymetry&STYLES=&CRS=EPSG:4326&BBOX=${la0.toFixed(3)},${lo0.toFixed(3)},${la1.toFixed(3)},${lo1.toFixed(3)}&WIDTH=${PW}&HEIGHT=${PH}&FORMAT=image/jpeg`;
+    if (!DET.a) { DET.a = detTex(); DET.b = detTex(); }
+    const T = DET.tex === DET.a ? DET.b : DET.a; DET.loading = true; const box = [lo0, la0, lo1, la1];
+    const give = setTimeout(() => { DET.loading = false; }, 20000);
+    loadCross(T, url, (ok) => { clearTimeout(give); DET.loading = false; if (ok) { DET.tex = T; DET.box = box; } });
+  }
   // The painted Earth (tools/globe-paint.py): fetched only once its layer is on; phones keep the 2k map.
   const PAINT = { tex: newTex(), asked: false };
   function wantPaint() {
@@ -493,10 +529,12 @@
     });
   }
   // Draws the sphere: centre c, radius r, axes [east, north, toward longitude 0] in the scene's coordinates, lit from sun.
-  function drawSphere(T, c, r, ax, sun, kind, night, fade = 1) {
+  function drawSphere(T, c, r, ax, sun, kind, night, fade = 1, det = null) {
     const u = P_BODY.u; gl.useProgram(P_BODY.p); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, T.tex); gl.uniform1i(u.uTex, 0);
     gl.uniform3fv(u.uEye, EYE); gl.uniform3fv(u.uC, c); gl.uniform3fv(u.uSun, sun); gl.uniform1f(u.uR, r); gl.uniform1f(u.uKind, kind); gl.uniform1f(u.uNight, night); gl.uniform1f(u.uFade, fade);
+    if (det && det.tex && det.alpha > 0) { gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, det.tex.tex); gl.uniform1i(u.uDet, 1); gl.uniform4f(u.uBox, det.box[0], det.box[1], det.box[2], det.box[3]); gl.uniform1f(u.uDetA, det.alpha); gl.activeTexture(gl.TEXTURE0); }
+    else gl.uniform1f(u.uDetA, 0);
     gl.uniform2f(u.uTan, Math.tan(17 * DEG) * W / H, Math.tan(17 * DEG));
     gl.uniformMatrix3fv(u.uCamRot, false, [VIEW[0], VIEW[4], VIEW[8], VIEW[1], VIEW[5], VIEW[9], VIEW[2], VIEW[6], VIEW[10]]);
     gl.uniformMatrix3fv(u.uBody, false, [ax[0][0], ax[1][0], ax[2][0], ax[0][1], ax[1][1], ax[2][1], ax[0][2], ax[1][2], ax[2][2]]);
@@ -1498,7 +1536,7 @@
      direction (Mars from the planets' orbits; the Earth from Mars by its real angle from the sun), drawn far too big and
      close like the Moon. A ring and label mark each one; double-click it (double-tap on a touch screen) and the view flies
      there. The Moon and Mars buttons fly the same way. */
-  const SKY_D = 26, MARS_R = 0.55, EARTH_R = 0.5;
+  const SKY_D = 26, MARS_R = 0.3, EARTH_R = 0.32;   // still far bigger than real (Mars would be a speck), but not looming
   const eclToFixed = (v, ms) => { const e = 23.439 * DEG, x = v[0], y = v[1] * Math.cos(e) - v[2] * Math.sin(e), z = v[1] * Math.sin(e) + v[2] * Math.cos(e), r = Math.hypot(x, y, z);
     return ll(wrapLon(Math.atan2(y, x) / DEG - gmst(ms) / DEG), Math.asin(z / r) / DEG); };
   let marsSkyAt = 0, marsSkyDir = null;
@@ -1522,7 +1560,7 @@
       out.push({ key: "earth", c: [E[0] * 9, E[1] * 9, E[2] * 9], R: 0.24, color: "blue", name: "the Earth", draw: "earth" });
       out.push({ key: "mars", c: [Mm[0] * 13, Mm[1] * 13, Mm[2] * 13], R: 0.18, color: "red", name: "Mars", draw: "mars" });
     }
-    if (PLANET !== "sun" && SUN) out.push({ key: "sun", c: [SUN[0] * 60, SUN[1] * 60, SUN[2] * 60], R: PLANET === "mars" ? 2.3 : 3.2, color: "gold", name: "the Sun", draw: "sun" });
+    if (PLANET !== "sun" && SUN) out.push({ key: "sun", c: [SUN[0] * 60, SUN[1] * 60, SUN[2] * 60], R: PLANET === "mars" ? 1.0 : 1.5, color: "gold", name: "the Sun", draw: "sun" });
     return out;
   }
   function onScreen(c, R) {
@@ -1813,8 +1851,13 @@
     f8: ["geothermal power station", "Geothermal power"], f9: ["power station", "Power station"],
     m0: ["military base", "Military base", "Nellis Air Force Base, aerial view of the threat center.JPEG"], m1: ["military airfield", "Air base"], m2: ["naval base", "Naval base"],
     m3: ["barracks", "Barracks"], m4: ["military training area", "Military training area"] };
-  async function typical(key, own) {          // own: "not this one" wording (the thing has no photo of its own)
-    const [what, page, file] = TYPICAL[key], [w, c] = await Promise.all([wiki(page), file ? commons(file) : null]);
+  // Hand-picked Wikimedia Commons photos for the "typical" pictures, so neighbouring places do not all show the same one:
+  // each place gets its own from the pool (chosen by its name and position, so the same place always shows the same photo).
+  const POOLS = {"dc": ["Virginia Tech - data center.jpg", "BalticServers data center.jpg", "Data center roof.jpg", "123Net Data Center (DC2).jpg", "Datacenter Equinix AM3 & AM4 Amsterdam.jpg", "Microsoft Data Center Middenmeer, the Netherlands - 1.jpg", "Microsoft Data Center Middenmeer, the Netherlands - 2.jpg", "Data Center of CNPC.jpg", "Le torrette con i bocchettoni per il raffreddamento ad aria dei server in un data center attivo dal 2015.jpg", "Facebook Clonee data centre from the air - geograph.org.uk - 6023097.jpg", "NOIRLab HQ Server Racks (6V6A0395-CC).jpg", "Cern datacenter.jpg"], "m0": ["Nellis Air Force Base, aerial view.JPEG", "Aerial view of Arnold Air Force Base in 2005.jpg", "Aerial view of Ellsworth Air Force Base.JPG", "Aerial view of Travis Air Force Base near Fairfield, California.jpg", "Dover Air Force Base Aerial View 1995.jpg", "Pope Air Force Base Overhead.jpg", "March Air Force Base photo Don Ramey Logan.jpg", "Nellis Air Force Base, aerial view of the threat center.JPEG", "Tsuiki airfield aerial photograph 2023.jpg", "An aerial view of Sembach Air Base - DPLA - 11bcef8ce635f2304060a52b22f1fe33.jpg", "Aerial of Naval Station Rota (7299648).jpg", "Aerial of Naval Station Rota (7299653).jpg"], "m1": ["Air Force One hangar.jpg", "Dover Air Force Base Aerial View 1995.jpg", "Pope Air Force Base Overhead.jpg", "March Air Force Base photo Don Ramey Logan.jpg", "Aerial view of Ellsworth Air Force Base.JPG", "Aerial view of Travis Air Force Base near Fairfield, California.jpg", "C-17 sits on Aviano Air Base flight line (7801043).jpg", "A specially painted KC-135 Stratotanker sits on the flight line at Rickenbacker Air National Guard Base, Columbus, Ohio, December 4, 2025.jpg", "A U S Air Force F-16 Fighting Falcon from the 555th Fighter Squadron is on the flight line at Aviano Air Base, Italy, March 27, 2019 (5215557).jpg", "Nellis Air Force Base, aerial view.JPEG", "Tsuiki airfield aerial photograph 2023.jpg", "An aerial view of Sembach Air Base - DPLA - 11bcef8ce635f2304060a52b22f1fe33.jpg"], "m2": ["Aerial of Naval Station Rota (7299646).jpg", "Aerial of Naval Station Rota (7299654).jpg", "Aerial of Naval Station Rota (7299650).jpg", "Aerial of Naval Station Rota (7299645).jpg", "Aerial of Naval Station Rota (7299653).jpg", "Aerial of Naval Station Rota (7299658).jpg"], "m3": ["Aerial of Naval Station Rota (7299648).jpg", "Aerial of Naval Station Rota (7299656).jpg", "Aerial of Naval Station Rota (7299651).jpg", "Aerial of Naval Station Rota (7299659).jpg", "Aerial of Naval Station Rota (7299647).jpg", "Aerial view of Xuan Loc Base Camp.jpg"], "m4": ["Army Air Corps section attack MOD 45161938.jpg", "Army Air Corps section attack MOD 45161940.jpg", "Army Air Corps section attack MOD 45161939.jpg", "AAC Wildcat Omani British Joint Training Area.jpg", "Apache attack helicopters over Suffolk during Exercise Talon Gravis.jpg"]};
+  const hashStr = (t) => { let h = 2166136261; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
+  async function typical(key, own, seed) {    // own: "not this one" wording (the thing has no photo of its own); seed: which photo from the pool
+    const pool = POOLS[key], file0 = pool && seed != null ? pool[hashStr(String(seed)) % pool.length] : TYPICAL[key][2];
+    const [what, page] = TYPICAL[key], file = file0, [w, c] = await Promise.all([wiki(page), file ? commons(file) : null]);
     const label = own === false ? what[0].toUpperCase() + what.slice(1) : `A typical ${what}, not this one`;
     const photo = c ? { img: c.img, link: c.link, credit: `${label}. Photo: ${c.by || "Wikimedia Commons"}${c.lic ? ", " + c.lic : ""}`, site: "Wikimedia Commons" }
       : realPic(w) ? { img: w.img, link: w.url, credit: label, site: "Wikipedia" } : null;
@@ -1897,7 +1940,7 @@
     // data centres: who runs it, and a typical data centre (their own pages show logos, not buildings)
     if (o.layer === "net") {
       const op = o.op, OPS = { Google: "Google data centers", Microsoft: "Microsoft Azure", Meta: "Meta Platforms", NTT: "NTT Data", QTS: "QTS Realty Trust", Lumen: "Lumen Technologies", Cogent: "Cogent Communications", Colt: "Colt Technology Services", Vantage: "Vantage Data Centers", STACK: "STACK Infrastructure" };
-      const [t, ow] = await Promise.all([typical("dc"), op ? wikiFind([OPS[op], op, op + " Data Centers"], /data cent|cloud|colocation|telecom|internet|network|technolog|computing|hosting|server/i) : null]);
+      const [t, ow] = await Promise.all([typical("dc", undefined, o.title + "|" + o.p.map((v) => v.toFixed(3)).join()), op ? wikiFind([OPS[op], op, op + " Data Centers"], /data cent|cloud|colocation|telecom|internet|network|technolog|computing|hosting|server/i) : null]);
       if (op) facts.push(["Run by", op]); if (ow) links.push([`About ${RES(ow.title)} on Wikipedia`, ow.url]);
       return { photo: t.photo, wiki: t.wiki, facts, links };
     }
@@ -1915,7 +1958,7 @@
     const pic = realPic(w);
     if (pic) return { photo: { img: pic, link: w.url, credit: RES(w.title), site: "Wikipedia" }, wiki: w, facts, links };
     if (!kind || !TYPICAL[kind]) return w && { photo: null, wiki: w, facts, links };
-    const t = await typical(kind);                  // no photo of its own: a typical one, said so, and its own write-up if it has one
+    const t = await typical(kind, undefined, o.title + "|" + o.p.map((v) => v.toFixed(3)).join());   // no photo of its own: one from that kind's pool, said so
     return { photo: t.photo, wiki: w || t.wiki, facts, links };
   }
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -2716,7 +2759,7 @@
     if (window._tsCovered && (++coverSkip & 3)) { last = now(); return; }
     const t = now(), raw = t - last, dt = Math.min(0.1, raw); last = t; frame++; watchPerf(raw);
     if (canvas.clientWidth !== W || canvas.clientHeight !== H) resize();
-    updateTour(dt); updateFollow(); updateScenario(); updateReplay(dt); updateCamera(dt);
+    updateTour(dt); updateFollow(); updateScenario(); updateReplay(dt); updateCamera(dt); wantDetail(dt);
     if (world) reveal = Math.min(1, reveal + dt / 2.4);
     if (frame % 120 === 1) { if (!replay.on && PLANET === "earth") SUN = sunDir(); updateClock(); }
     else if (frame % 20 === 0) updateClock();
@@ -2746,10 +2789,10 @@
     if (PLANET !== "earth") drawBody(t); else {
     const painted = L.paint.on && PAINT.tex.ready;
     if (L.paint.on) wantPaint();
-    if (painted) { PAINT.fade = Math.min(1, (PAINT.fade || 0) + dt * 1.6); drawSphere(PAINT.tex, [0, 0, 0], 1, IDENT, SUN, 2, 0.16, PAINT.fade); }   // the painted Earth, under everything else, fading in once it arrives
+    if (painted) { PAINT.fade = Math.min(1, (PAINT.fade || 0) + dt * 1.6); drawSphere(PAINT.tex, [0, 0, 0], 1, IDENT, SUN, 2, 0.16, PAINT.fade, DET); }   // the painted Earth, under everything else, fading in once it arrives
     drawLines(M.grid, t, { tint: [0.2, 0.7, 1], gradF: 4, gradMix: 0.6 });
     if (L.temp.on && live && M.temp) drawPoints(M.temp, t, { reveal, twinkle: 0.2, alpha: painted ? 0.55 : 1 });      // temperature recolours the land and sea dots
-    drawLines(M.coast, t, { lift: 0.0005, tint: [0.25, 0.9, 1], gradF: 5, gradMix: 0.7, pulse: painted ? 0 : 0.5, freq: 1.5, speed: 0.12, hot: [0.8, 1, 1] });   // over the painting, a steady outline
+    if (DET.alpha < 0.6) drawLines(M.coast, t, { lift: 0.0005, tint: [0.25, 0.9, 1], gradF: 5, gradMix: 0.7, pulse: painted ? 0 : 0.5, freq: 1.5, speed: 0.12, hot: [0.8, 1, 1] });   // over the painting, a steady outline
     if (L.pop.on) drawPoints(M.lights, t, { lift: 0.0008, sun: 2, twinkle: 0.5 });
     if (L.roads.on) { stepRoadFlow(t); drawLines(M.roads, t, { lift: 0.001, pulse: 1, freq: 28, speed: 0.55, hot: [1, 0.95, 0.7], tint: [1, 0.3, 0.45], gradF: 30 }); drawPoints(M.roadFlow, t, { lift: 0.0016, twinkle: 0.25 }); drawPoints(M.roadLive, t, { lift: 0.0022, twinkle: 0.6 }); }
     if (L.rail.on) drawLines(M.rails, t, { lift: 0.0012, pulse: 1, freq: 20, speed: 0.4, hot: [0.95, 1, 0.7], tint: [0.2, 0.95, 0.75], gradF: 24 });
