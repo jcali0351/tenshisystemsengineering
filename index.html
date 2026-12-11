@@ -211,6 +211,19 @@
   body.cine #cineX { display:block; position:fixed; top:16px; right:16px; z-index:60; border:1px solid var(--line); border-radius:99px; padding:7px 14px; background:rgba(6,4,16,.7); color:var(--ink); font:inherit; font-size:11px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; cursor:pointer; opacity:0; transition:opacity .4s; }
   body.cine.cine-ui #cineX, body.cine #cineX:focus-visible { opacity:1; }
   body.cine { cursor:none; } body.cine.cine-ui { cursor:auto; }
+  /* the other worlds in the sky: a ring and a label, and the flash of the flight between them */
+  .skyw { position:absolute; display:none; transform:translate(-50%,-50%); pointer-events:none; }
+  .skyw i { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); border-radius:50%; border:1.5px solid var(--wc); box-shadow:0 0 14px var(--wc), inset 0 0 10px var(--wc); opacity:.75; animation:skywPulse 2.6s ease-in-out infinite; }
+  .skyw span { position:absolute; left:0; transform:translateX(-50%); white-space:nowrap; font-size:10px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:#fff; text-shadow:0 0 8px var(--wc), 0 1px 2px #000; }
+  .skyw[data-c="red"] { --wc:rgba(255,92,60,.9); } .skyw[data-c="silver"] { --wc:rgba(220,228,255,.8); } .skyw[data-c="blue"] { --wc:rgba(90,170,255,.9); }
+  @keyframes skywPulse { 50% { opacity:.35; transform:translate(-50%,-50%) scale(1.08); } }
+  #warp { position:fixed; inset:0; z-index:55; pointer-events:none; opacity:0; --wc:rgba(200,170,255,.95);
+    background:radial-gradient(circle at var(--x,50%) var(--y,50%), rgba(255,255,255,.98) 0, var(--wc) 14%, rgba(10,6,24,.0) 62%); }
+  #warp[data-to="mars"] { --wc:rgba(255,96,56,.92); } #warp[data-to="moon"] { --wc:rgba(225,230,255,.92); } #warp[data-to="earth"] { --wc:rgba(80,170,255,.92); }
+  #warp.go { animation:warpFlash 1.45s cubic-bezier(.3,.7,.3,1) both; }
+  @keyframes warpFlash { 0% { opacity:0; } 35% { opacity:1; } 55% { opacity:1; background-size:100% 100%; } 100% { opacity:0; } }
+  @media (prefers-reduced-motion: reduce) { .skyw i { animation:none; } #warp.go { animation:none; } }
+  body.cine .skyw { display:none !important; }
   #me, #rp { padding:11px 14px 12px; }
   #me[hidden], #rp[hidden] { display:none; }
   .mk { font-size:9.5px; letter-spacing:.06em; text-transform:uppercase; color:var(--pink); padding-right:40px; }
@@ -1016,7 +1029,7 @@
 <section id="board" class="glass" hidden aria-label="Markets today"></section>
 <div id="ticker"><div id="tape" class="mono"></div></div>
 <div id="msg"></div>
-<script src="viz/world-pulse.js?v=20261211mkt"></script>
+<script src="viz/world-pulse.js?v=20261211worlds"></script>
 
 <script>
 (function () {

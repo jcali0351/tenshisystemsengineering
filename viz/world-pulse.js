@@ -166,7 +166,8 @@
       } else if (uKind > 0.5) { float day = smoothstep(-0.08, 0.24, lit);
         c = pow(c, vec3(0.98)) * 1.02 * mix(uNight, 1.0, day) * (0.86 + 0.26 * max(lit, 0.0));
         c += vec3(1.0, 0.42, 0.22) * smoothstep(-0.02, 0.14, lit) * (1.0 - smoothstep(0.14, 0.45, lit)) * 0.07;
-        c = mix(c, vec3(0.96, 0.62, 0.44), rim * 0.5 * (0.2 + 0.8 * day));
+        c = mix(c, c * vec3(1.32, 0.66, 0.5), 0.55);                              // the red planet: its rust pushed redder so it reads at a glance
+        c = mix(c, vec3(1.0, 0.38, 0.24), rim * 0.55 * (0.2 + 0.8 * day));
       } else { c = pow(c, vec3(1.08)) * vec3(1.0, 0.98, 0.94) * 1.2 * mix(uNight, 1.0, smoothstep(-0.015, 0.09, lit)) * (0.72 + 0.42 * max(lit, 0.0)); }
       o = vec4(c, clamp(h / max(fwidth(h), 1e-7), 0.0, 1.0));
     }`);
@@ -1352,7 +1353,9 @@
     const e = at(1.00000261 + 0.00000562 * T, 0.01671123 - 0.00004392 * T, -0.00001531 - 0.01294668 * T, 100.46457166 + 35999.37244981 * T, 102.93768193 + 0.32327364 * T, 0);
     const m = at(1.52371034 + 0.00001847 * T, 0.0933941 + 0.00007882 * T, 1.84969142 - 0.00813131 * T, -4.55343205 + 19140.30268499 * T, -23.94362959 + 0.44441088 * T, 49.55953891 - 0.29257343 * T);
     const au = Math.hypot(m[0] - e[0], m[1] - e[1], m[2] - e[2]), north = ["spring", "summer", "autumn", "winter"][Math.floor(ls / 90) % 4];
-    return { ls, mtc, sol: Math.floor((jd - 2405522.0028779) / 1.0274912517), km: au * 149597870.7, lightMin: au * 8.316746, season: north,
+    const g = [m[0] - e[0], m[1] - e[1], m[2] - e[2]], toE = [e[0] - m[0], e[1] - m[1], e[2] - m[2]], toS = [-m[0], -m[1], -m[2]];
+    const elong = Math.acos(Math.max(-1, Math.min(1, dot(toE, toS) / (Math.hypot(...toE) * Math.hypot(...toS))))), side = (toS[0] * toE[1] - toS[1] * toE[0]) >= 0 ? 1 : -1;   // the Earth's angle from the sun, as seen from Mars
+    return { geo: g, elong, side, ls, mtc, sol: Math.floor((jd - 2405522.0028779) / 1.0274912517), km: au * 149597870.7, lightMin: au * 8.316746, season: north,
       sunLon: wrapLon(-(mtc * 15 + eot + 180)), sunLat: Math.asin(0.42565 * sn(ls)) / DEG + 0.25 * sn(ls) };
   }
   const hhmm = (h) => { const x = ((h % 24) + 24) % 24; return String(Math.floor(x)).padStart(2, "0") + ":" + String(Math.floor((x % 1) * 60)).padStart(2, "0"); };
@@ -1437,7 +1440,9 @@
   }
   function drawBody(t) {
     const B = BODIES[PLANET], a = [], put = (p, c, al, size) => { if (!hiddenByEarth(p)) a.push(p[0], p[1], p[2], c[0], c[1], c[2], al * 20, size, (p[0] * 3.1 + p[2] * 1.7 + 9) % 1); };
+    drawSkyWorlds(true);
     if (B.tex.ready) drawSphere(B.tex, [0, 0, 0], 1, IDENT, SUN, B.kind, B.night);
+    drawSkyWorlds(false);
     drawLines(M.grid, t, { tint: B.kind ? [1, 0.5, 0.3] : [0.7, 0.8, 1], gradF: 4, gradMix: 0.7 });
     drawPoints(B.marks, t, { lift: 0.004, twinkle: 0.7 });
     if (PLANET === "mars") {                                          // the two moons and their orbit rings
@@ -1462,6 +1467,84 @@
     if (PLANET === "mars") { MARS.now = marsNow(Date.now()); SUN = ll(MARS.now.sunLon, MARS.now.sunLat); }
     else { const m = moon.p, s = sunDir(); if (m) SUN = norm([dot(s, m.X), dot(s, m.Y), dot(s, m.Z)]); }
   }
+  /* ---------- the other worlds in the sky, and flying between them ----------
+     Earth's sky shows the Moon and a red Mars, the Moon's sky the Earth and Mars, Mars's sky the Earth, each in its real
+     direction (Mars from the planets' orbits; the Earth from Mars by its real angle from the sun), drawn far too big and
+     close like the Moon. A ring and label mark each one; double-click it (double-tap on a touch screen) and the view flies
+     there. The Moon and Mars buttons fly the same way. */
+  const SKY_D = 26, MARS_R = 0.55, EARTH_R = 0.5;
+  const eclToFixed = (v, ms) => { const e = 23.439 * DEG, x = v[0], y = v[1] * Math.cos(e) - v[2] * Math.sin(e), z = v[1] * Math.sin(e) + v[2] * Math.cos(e), r = Math.hypot(x, y, z);
+    return ll(wrapLon(Math.atan2(y, x) / DEG - gmst(ms) / DEG), Math.asin(z / r) / DEG); };
+  let marsSkyAt = 0, marsSkyDir = null;
+  function marsDirFromEarth() { const t = Date.now(); if (!marsSkyDir || t - marsSkyAt > 1000) { marsSkyDir = eclToFixed(marsNow(t).geo, t); marsSkyAt = t; } return marsSkyDir; }   // the sky turns 15 degrees an hour: once a second is plenty
+  // what each world's sky holds right now, in that world's own coordinates: [{ key, c, R, color, name }]
+  function skyWorlds() {
+    if (EMBED) return [];
+    const out = [], t = Date.now();
+    if (PLANET === "earth") {
+      if (L.moon.on && moon.p) out.push({ key: "moon", c: moon.p.c, R: MOON_R, color: "silver", name: "the Moon" });
+      const d = marsDirFromEarth(); out.push({ key: "mars", c: [d[0] * SKY_D, d[1] * SKY_D, d[2] * SKY_D], R: MARS_R, color: "red", name: "Mars", draw: "mars" });
+    } else if (PLANET === "moon" && moon.p) {
+      out.push({ key: "earth", c: EARTH_AT, R: 1.6, color: "blue", name: "the Earth" });
+      const d = marsDirFromEarth(), m = moon.p, q = [dot(d, m.X), dot(d, m.Y), dot(d, m.Z)];
+      out.push({ key: "mars", c: [q[0] * SKY_D, q[1] * SKY_D, q[2] * SKY_D], R: MARS_R, color: "red", name: "Mars", draw: "mars" });
+    } else if (PLANET === "mars" && MARS.now) {
+      const n = MARS.now, th = n.elong / DEG * n.side, d = ll(n.sunLon + th, n.sunLat * Math.cos(th * DEG));
+      out.push({ key: "earth", c: [d[0] * SKY_D, d[1] * SKY_D, d[2] * SKY_D], R: EARTH_R, color: "blue", name: "the Earth", draw: "earth" });
+    }
+    return out;
+  }
+  function onScreen(c, R) {
+    const d = [c[0] - EYE[0], c[1] - EYE[1], c[2] - EYE[2]], fwd = -dot(d, norm(EYE)); if (fwd < 0.5) return null;
+    const s = project(c); if (!s) return null;
+    return { s, r: R / fwd / Math.tan(17 * DEG) * (H / 2), behind: fwd > Math.hypot(EYE[0], EYE[1], EYE[2]) };
+  }
+  // the extra spheres for this frame: the ones beyond the globe first (it covers them), the near ones after it
+  function drawSkyWorlds(behind) {
+    for (const w of skyWorlds()) { if (!w.draw) continue; const o = onScreen(w.c, w.R); if (!o || o.behind !== behind) continue;
+      if (w.draw === "mars") { if (!MARS.tex.ready && !MARS.asked) { MARS.asked = true; loadInto(MARS.tex, MARS.maps[0]); } if (MARS.tex.ready) drawSphere(MARS.tex, w.c, w.R, IDENT, SUN, 1, 0.4); }
+      else if (w.draw === "earth") { wantPaint(); if (PAINT.tex.ready) drawSphere(PAINT.tex, w.c, w.R, IDENT, SUN, 2, 0.6); } }   // night side 0.6: kept bright enough to find
+  }
+  const skyTags = {};
+  function layoutSkyWorlds() {
+    const seen = new Set(), touch = matchMedia("(pointer: coarse)").matches;
+    for (const w of skyWorlds()) {
+      const o = onScreen(w.c, w.R); if (!o || (o.behind && hiddenByEarth(w.c)) || o.s[0] < -40 || o.s[0] > W + 40 || o.s[1] < -40 || o.s[1] > H + 40) continue;
+      let e = skyTags[w.key]; if (!e) { e = skyTags[w.key] = document.createElement("div"); e.className = "skyw"; e.innerHTML = "<i></i><span></span>"; $("#labels").appendChild(e); }
+      const r = Math.max(9, o.r) + 7; e.dataset.c = w.color; e.style.display = "block"; e.style.left = o.s[0].toFixed(1) + "px"; e.style.top = o.s[1].toFixed(1) + "px";
+      e.firstChild.style.width = e.firstChild.style.height = (r * 2).toFixed(0) + "px"; e.lastChild.style.top = (r + 4).toFixed(0) + "px";
+      const txt = `${w.name[0].toUpperCase() + w.name.slice(1)} · ${touch ? "double-tap" : "double-click"} to fly there`; if (e.lastChild.textContent !== txt) e.lastChild.textContent = txt;
+      seen.add(w.key);
+    }
+    for (const k in skyTags) if (!seen.has(k)) skyTags[k].style.display = "none";
+  }
+  function worldAt(mx, my) {
+    let best = null, bd = 1e9;
+    for (const w of skyWorlds()) { const o = onScreen(w.c, w.R); if (!o || (o.behind && hiddenByEarth(w.c))) continue; const d = Math.hypot(o.s[0] - mx, o.s[1] - my); if (d < Math.max(22, o.r + 8) && d < bd) { bd = d; best = { w, s: o.s }; } }
+    return best;
+  }
+  window._wpWorlds = () => skyWorlds().map((w) => { const [lon, lat] = lonlat(w.c); return { key: w.key, lon, lat }; });   // where each world hangs in this sky (read-only)
+  const warpEl = document.createElement("div"); warpEl.id = "warp"; document.body.appendChild(warpEl);
+  let warping = false;
+  function warpTo(key, at) {
+    if (warping || !key || key === PLANET) return;
+    stopFollow(); stopTour(); select(null);
+    if (STILL.matches) { setPlanet(key); return; }
+    warping = true; const x = at ? at[0] : W / 2, y = at ? at[1] : H / 2;
+    warpEl.style.setProperty("--x", x + "px"); warpEl.style.setProperty("--y", y + "px"); warpEl.dataset.to = key;
+    warpEl.classList.remove("go"); void warpEl.offsetWidth; warpEl.classList.add("go");
+    cam.tDist = Math.max(1.25, cam.tDist * 0.55);                    // rush in
+    setTimeout(() => { setPlanet(key); cam.dist = 6; cam.tDist = 3.9; }, 620);   // arrive from afar
+    setTimeout(() => { warpEl.classList.remove("go"); warping = false; }, 1500);
+  }
+  if (!EMBED) canvas.addEventListener("dblclick", (e) => { const h = worldAt(e.clientX, e.clientY); if (h) { e.preventDefault(); warpTo(h.w.key, h.s); } });
+  let lastTap = null;
+  function doubleTap(mx, my) {          // touch screens: two taps close together on a world
+    const t = performance.now(), prev = lastTap; lastTap = { t, x: mx, y: my };
+    if (!prev || t - prev.t > 380 || Math.hypot(mx - prev.x, my - prev.y) > 34) return false;
+    const h = worldAt(mx, my); if (!h) return false; lastTap = null; warpTo(h.w.key, h.s); return true;
+  }
+
   const HEADL = [
     () => [`${Math.round(moon.p.lit * 100)}% lit`, `${moon.p.name.toLowerCase()}, as seen from Earth right now`],
     () => [num(moon.p.km) + " km", "from the Earth to the Moon right now"],
@@ -1855,7 +1938,7 @@
     if (PLANET === "earth" && ["planes", "ships", "space", "sats", "rail", "routes", "power", "mil", "net", "sky", "quakes", "events"].includes(sel.layer)) enrich(sel);
     else showRelated(sel, { lines: [] });
   }
-  function tap(mx, my, type) { const touch = type !== "mouse"; select(pickAt(mx, my, touch ? 30 : 16), mx, my, touch || SMALL); }
+  function tap(mx, my, type) { const touch = type !== "mouse"; if (touch && doubleTap(mx, my)) return; select(pickAt(mx, my, touch ? 30 : 16), mx, my, touch || SMALL); }
   // The ring marks the selection, or the subject of the current tour stop, and follows it as things move.
   function trackSel(t) {
     const mark = !sel && tour.on ? tour.steps[tour.i].mark : null;
@@ -2243,6 +2326,7 @@
     if (world) { out.cables = (world.cables || []).length; out.dcs = (world.dcs || []).length; out.bases = (world.bases || []).length; out.airports = (world.airports || []).length;
       if (world.power) { out.plants = world.power.length; out.gw = Math.round(world.power.reduce((a, x) => a + x[2], 0) / 1000); } }
     { const [sl, sd] = lonlat(SUN); out.sun = { lat: sd, lon: sl }; }
+    { const d = marsDirFromEarth(), [ml, md] = lonlat(d), n = marsNow(Date.now()); out.mars = { lat: md, lon: ml, km: Math.round(n.km) }; }
     out.layers = LAYERS.filter((l) => l.on).length; out.layersAll = LAYERS.length;
     return out;
   };
@@ -2347,7 +2431,7 @@
 
   if ($("#tourBtn")) {
     $("#tourBtn").onclick = () => (tour.on ? stopTour() : startTour()); $("#capNext").onclick = nextStep; $("#capStop").onclick = stopTour;
-    for (const id of ["#plBtn", "#plBtn2"]) $(id).onclick = () => setPlanet($(id).dataset.p);
+    for (const id of ["#plBtn", "#plBtn2"]) $(id).onclick = () => warpTo($(id).dataset.p);
     $("#meBtn").onclick = aboveMe; $("#meX").onclick = closeMe; $("#shBtn").onclick = share;
     $("#rpBtn").onclick = () => (replay.on ? stopReplay() : startReplay()); $("#rpX").onclick = stopReplay;
     $("#rpPlay").onclick = () => { if (replay.f >= 1) { replay.f = 0; replay.hold = 0; replay.play = true; } else replay.play = !replay.play; $("#rpPlay").textContent = replay.play ? "❚❚" : "▶"; };
@@ -2424,6 +2508,7 @@
       for (const m of [M.mw, M.faint, M.stars]) if (m && m.count) { gl.bindVertexArray(m.vao); gl.drawArrays(gl.POINTS, 0, m.count); } }
     if (L.sky.on && M.conLines) { const u = use(P_LINE, t); gl.uniformMatrix4fv(u.uMVP, false, SKYM); gl.uniform3fv(u.uCam, [0, 0, 0]); gl.uniform1f(u.uLift, 0); gl.uniform1f(u.uPulse, 0.35); gl.uniform1f(u.uFreq, 6); gl.uniform1f(u.uSpeed, 0.08); gl.uniform3fv(u.uHot, [0.9, 0.95, 1]); gl.uniform3fv(u.uTint, [0.75, 0.5, 1]); gl.uniform1f(u.uGradF, 9); gl.uniform1f(u.uGradMix, 0.5); gl.bindVertexArray(M.conLines.vao); gl.drawArrays(gl.LINES, 0, M.conLines.count); }
     if (moonView && moonView.behind) drawMoon(t);                   // the Moon beyond the Earth goes down first, so the Earth covers it
+    if (PLANET === "earth") { gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); drawSkyWorlds(true); gl.blendFunc(gl.SRC_ALPHA, gl.ONE); }
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     if (PLANET !== "moon") { const u = P_ATMO.u; gl.useProgram(P_ATMO.p); gl.uniform1f(u.uMars, PLANET === "mars" ? 1 : 0); gl.uniformMatrix4fv(u.uProj, false, PROJ); gl.uniform1f(u.uD, viewD); gl.uniform1f(u.uS, viewD / Math.sqrt(viewD * viewD - 1));
       gl.uniform3f(u.uSunV, VIEW[0] * SUN[0] + VIEW[4] * SUN[1] + VIEW[8] * SUN[2], VIEW[1] * SUN[0] + VIEW[5] * SUN[1] + VIEW[9] * SUN[2], VIEW[2] * SUN[0] + VIEW[6] * SUN[1] + VIEW[10] * SUN[2]);
@@ -2471,6 +2556,7 @@
     if (L.markets.on) { drawLines(M.stockLines, t, { pulse: 1.4, freq: 1, speed: 0.7, hot: [1, 1, 1] }); drawPoints(M.stockHeads, t, { twinkle: 0.6 }); drawPoints(M.xRings, t, { lift: 0.001, twinkle: 0.9 }); drawLines(M.spikes, t, { pulse: 1.5, freq: 1, speed: 0.9, hot: [1, 1, 1] }); drawPoints(M.heads, t, { twinkle: 0.5 }); }
 
     if (moonView && !moonView.behind) drawMoon(t);                  // the Moon on the camera's side of the Earth goes down last
+    if (PLANET === "earth") drawSkyWorlds(false);
     }
 
     // resolve the anti-aliased picture, bloom it at three sizes, then tone-map to the screen
@@ -2481,7 +2567,7 @@
     pass(P_COMP, null, (u) => { bindTex(0, RT.scene, u.uScene); bindTex(1, RT.b1[0], u.uB1); bindTex(2, RT.b2[0], u.uB2); bindTex(3, RT.b3[0], u.uB3); gl.uniform1f(u.uTime, t % 100); gl.uniform2f(u.uRes, RT.w, RT.h); });
     gl.enable(gl.BLEND);
     gl.bindVertexArray(null);
-    if (frame % 2 === 0) { layoutLabels(); layoutSky(); layoutMoon(); layoutBody(); layoutIss(); }
+    if (frame % 2 === 0) { layoutLabels(); layoutSky(); layoutMoon(); layoutBody(); layoutIss(); layoutSkyWorlds(); }
     trackSel(t); trackMe(); if (frame % 15 === 0) updateHead(dt * 15); if (me.on && frame % 60 === 0) renderMe();
   }
 
