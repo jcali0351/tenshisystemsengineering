@@ -110,7 +110,7 @@
       float xp = cw * xv - sw * yv, yp = sw * xv + cw * yv, ci = cos(aEl1.z), si = sin(aEl1.z), O = aEl1.w - uGmst;
       vec3 p = vec3(sin(O) * xp + cos(O) * ci * yp, si * yp, cos(O) * xp - sin(O) * ci * yp);
       gl_Position = uMVP * vec4(p, 1.0); float h = aEl1.x - 1.0;
-      vec3 c = h < 0.2 ? mix(vec3(0.55, 0.95, 1.0), vec3(0.9, 0.95, 1.0), aEl2.w) : h < 4.0 ? vec3(0.75, 0.55, 1.0) : vec3(1.0, 0.82, 0.45);
+      vec3 c = mix(vec3(0.25, 1.0, 0.4), vec3(0.55, 1.0, 0.6), aEl2.w);                // every satellite a green dot
       float fade = 1.0 - aLag / 30.0;
       vColor = vec4(c, (aLag > 0.0 ? 0.4 : 0.95) * fade * mix(0.12, 1.0, smoothstep(-0.05, 0.05, dot(normalize(p), uCam) - 1.0 / length(p)))); gl_PointSize = max(1.0, (aLag > 0.0 ? 0.9 : 1.25) * uPx); }`, DOT_FS);
 
@@ -345,7 +345,7 @@
     { id: "quakes", name: "Earthquakes (24 h)", color: [1, 0.35, 0.3], unit: "" },
     { id: "events", name: "Wildfires, storms & volcanoes", color: [1, 0.55, 0.15], unit: "" },
     { id: "aurora", name: "Aurora", color: [0.4, 1, 0.6], unit: "" },
-    { id: "sats", name: "Satellites in orbit", color: [0.6, 0.95, 1], unit: "" },
+    { id: "sats", name: "Satellites in orbit", color: [0.3, 1, 0.45], unit: "" },
     { id: "space", name: "Space station", color: [1, 1, 1], unit: "" },
     { id: "moon", name: "The Moon", color: [0.92, 0.93, 1], unit: "" },
     { id: "sky", name: "Constellations", color: [0.6, 0.66, 1], unit: "" },
@@ -390,8 +390,8 @@
       quakes: `${sw([1, 0.85, 0.4])} small → ${sw([1, 0.5, 0.2])} → ${sw([1, 0.2, 0.25])} → ${sw([1, 0.3, 0.8])} strong. Rings mark magnitude 2.5 and up.`,
       events: `${sw([1, 0.5, 0.12])} wildfire · ${sw([0.6, 0.95, 1])} severe storm (rings) · ${sw([1, 0.2, 0.2])} volcano · ${sw([0.8, 0.9, 1])} iceberg or sea ice.`,
       aurora: `${sw([0.25, 1, 0.5])} to ${sw([0.85, 0.35, 1])} curtains: the denser, the higher the chance of aurora overhead.`,
-      sats: `${sw([0.55, 0.95, 1])} low orbit · ${sw([0.75, 0.55, 1])} medium orbit · ${sw([1, 0.82, 0.45])} high orbit (geostationary ring).`,
-      space: `${sw([1, 1, 1])} the International Space Station, with a long trail.`,
+      sats: `${sw([0.3, 1, 0.45])} every satellite in orbit, a green dot moving on its real orbit: low ones race round close in, the geostationary ring hangs still far out.`,
+      space: `${sw([1, 1, 1])} the International Space Station, live, with its name tag · ${sw([1, 0.9, 0.6])} where its orbit takes it over the next 90 minutes (one lap) · ${sw([0.75, 0.85, 1])} the last half hour behind it.`,
       moon: `${sw([0.92, 0.93, 1])} the Moon in fine particles: where it stands, how much of it is lit and the face it shows are real, from the Lunar Reconnaissance Orbiter's pictures. It is drawn about 15 times too big and too close, so that you can see it. The ring on the Earth marks the spot where it is straight overhead.`,
       sky: `${sw([0.6, 0.66, 1])} every star in the Hipparcos catalogue, about 118,000, coloured as they are, with the Milky Way's glow and the 88 constellation figures. The galaxy holds a few hundred billion more that no map this size can show. The sky turns once a day, as it does overhead.`,
       rain: `${sw([0.45, 0.75, 1])} falling streaks where satellites see rain or snow; colour follows NASA's rate scale.`,
@@ -1561,7 +1561,38 @@
     return [Math.sin(O) * xp + Math.cos(O) * Math.cos(i) * yp, Math.sin(i) * yp, Math.cos(O) * xp - Math.sin(O) * Math.cos(i) * yp];
   }
 
-  const iss = moverSet([1, 1, 1], 60, 9, 2.8); let issPrev = null;
+  const iss = moverSet([1, 1, 1], 60, 9, 3.6); let issPrev = null;
+  // The space station on the map: its name tag that follows it, and its real orbit from the CelesTrak elements, the
+  // last half hour behind it fading out and the next orbit ahead (one lap is about 92 minutes), redrawn every few seconds.
+  const issTag = document.createElement("div"); issTag.className = "lab isslab mono"; issTag.style.display = "none";
+  issTag.innerHTML = `<svg viewBox="0 0 24 12" aria-hidden="true"><rect x="0" y="1" width="8" height="10" rx="1"/><rect x="16" y="1" width="8" height="10" rx="1"/><rect x="8" y="5" width="8" height="2"/><rect x="10" y="3" width="4" height="6" rx="1"/></svg>ISS<b></b>`;
+  $("#labels").appendChild(issTag);
+  let issPathAt = 0;
+  function buildIssPath() {
+    const s = SATS.find((x) => x.name === "ISS (ZARYA)"); if (!s) return;
+    const t = now(), w = Date.now(), a = [], step = 30, back = -1800, ahead = 5580;
+    let prev = null, d = 0;
+    for (let dt = back; dt <= ahead; dt += step) {
+      const p = satPos(s.el, t + dt, gmst(w + dt * 1000)), al = dt < 0 ? 0.55 * (1 + dt / -back) : 0.55 * (1 - 0.75 * dt / ahead);
+      const c = dt < 0 ? [0.75, 0.85, 1] : [1, 0.9, 0.6];
+      if (prev) { a.push(...prev.p, ...prev.c, prev.al, d); d += Math.hypot(p[0] - prev.p[0], p[1] - prev.p[1], p[2] - prev.p[2]); a.push(...p, ...c, al, d); }
+      prev = { p, c, al };
+    }
+    if (M.issPath) M.issPath.set(a); else M.issPath = mesh(P_LINE, LINE, a, gl.LINES, true);
+    if (!issPrev && !iss.map.has("iss")) {                          // the live feed is quiet: the orbit itself says where the station is
+      const p = satPos(s.el, t), q = satPos(s.el, t + 1), r = Math.hypot(...p);
+      iss.map.set("iss", { p: norm(p), v: [q[0] / Math.hypot(...q) - p[0] / r, q[1] / Math.hypot(...q) - p[1] / r, q[2] / Math.hypot(...q) - p[2] / r], t0: t, alt: r - 1, title: "International Space Station", sub: `${Math.round((r - 1) * 6371)} km up · position from its orbit` }); iss.rebuild();
+      L.space.count("ISS"); L.space.status("model", "position worked out from its orbit (CelesTrak)");
+    }
+  }
+  function layoutIss() {
+    const m = L.space.on && PLANET === "earth" && !replay.on && iss.map.get("iss");
+    if (!m) { issTag.style.display = "none"; return; }
+    const p = moverPos(m, now()), [x, y] = project(p);
+    if (hiddenByEarth(p) || x < 20 || x > W - 20 || y < 24 || y > H - 20) { issTag.style.display = "none"; return; }
+    issTag.style.display = "block"; issTag.style.left = x.toFixed(1) + "px"; issTag.style.top = (y - 9).toFixed(1) + "px";
+    const k = issTag.querySelector("b"), txt = `${Math.round(m.alt * 6371)} km up`; if (k.textContent !== txt) k.textContent = txt;
+  }
   async function pollIss() {
     if (!L.space.on || document.hidden) return setTimeout(pollIss, 3000);
     try {
@@ -1922,7 +1953,10 @@
     if (L.events.on) drawPoints(M.eonet, t, { lift: 0.004, twinkle: 0.8 });
     if (L.aurora.on && live) drawPoints(M.aurora, t, { twinkle: 0.95 });
     if (L.sats.on && M.sats) { const u = use(P_SAT, t), rt = live ? Date.now() : replayTime(); if (!live) gl.uniform1f(u.uNow, t + (rt - Date.now()) / 1000); gl.uniform1f(u.uGmst, gmst(rt)); gl.bindVertexArray(M.sats.vao); gl.drawArrays(gl.POINTS, 0, M.sats.count); }
-    if (L.space.on && live) drawOther(iss.mesh, P_MOVER, t);
+    if (L.space.on && live) {
+      if (t - issPathAt > 5 && SATS.length) { issPathAt = t; buildIssPath(); }
+      drawLines(M.issPath, t, { lift: 0, pulse: 1.2, freq: 1.2, speed: 0.25, hot: [1, 1, 1] });   // pulses run the way the station flies
+      drawOther(iss.mesh, P_MOVER, t); }
     if (L.pop.on) { drawLines(M.popLines, t, { pulse: 0.9, freq: 1, speed: 0.45, hot: [1, 1, 1] }); drawPoints(M.popDots, t, { twinkle: 0.55 }); }
     if (L.vital.on && live) drawOther(M.events, P_EVENT, t);
     if (L.moon.on) drawPoints(M.sublunar, t, { lift: 0.004, twinkle: 0.6 });
@@ -1939,7 +1973,7 @@
     pass(P_COMP, null, (u) => { bindTex(0, RT.scene, u.uScene); bindTex(1, RT.b1[0], u.uB1); bindTex(2, RT.b2[0], u.uB2); bindTex(3, RT.b3[0], u.uB3); gl.uniform1f(u.uTime, t % 100); gl.uniform2f(u.uRes, RT.w, RT.h); });
     gl.enable(gl.BLEND);
     gl.bindVertexArray(null);
-    if (frame % 2 === 0) { layoutLabels(); layoutSky(); layoutMoon(); layoutBody(); }
+    if (frame % 2 === 0) { layoutLabels(); layoutSky(); layoutMoon(); layoutBody(); layoutIss(); }
     trackSel(t); trackMe(); if (frame % 15 === 0) updateHead(dt * 15); if (me.on && frame % 60 === 0) renderMe();
   }
 

@@ -17,6 +17,9 @@
   #labels { position:fixed; inset:0; pointer-events:none; overflow:hidden; }
   .lab { position:absolute; transform:translate(-50%,-100%); white-space:nowrap; font-size:10px; letter-spacing:.04em; padding:1px 5px; border-radius:3px; background:rgba(8,5,20,.6); border:1px solid var(--line); }
   .lab b { font-weight:600; margin-left:5px; }
+  .lab.isslab { color:#fff; border-color:rgba(255,226,150,.7); background:rgba(14,9,30,.78); box-shadow:0 0 10px rgba(255,220,140,.35); font-weight:700; letter-spacing:.12em; }
+  .lab.isslab svg { width:14px; height:7px; fill:#ffe29a; margin-right:5px; vertical-align:0; }
+  .lab.isslab b { font-weight:400; letter-spacing:.04em; color:rgba(255,236,190,.8); }
   .lab.sky { transform:translate(-50%,-50%); background:none; border:0; font-size:9px; letter-spacing:.22em; text-transform:uppercase; color:rgba(175,188,255,.62); }
   .lab.moonlab.site { color:#ff9be0; }
   /* while Mars is up, the Earth's panels step aside */
@@ -283,6 +286,6 @@
 <section id="board" class="glass" hidden aria-label="Markets today"></section>
 <div id="ticker"><button id="boardBtn" class="tag" type="button" hidden><span class="dot delay"></span>Markets &#9652;</button><button id="surfBtn" class="tag" type="button" hidden>Surf report &#9652;</button><div id="tape" class="mono"></div></div>
 <div id="msg"></div>
-<script src="world-pulse.js?v=20261211paint"></script>
+<script src="world-pulse.js?v=20261211iss"></script>
 </body>
 </html>
