@@ -707,7 +707,7 @@
   function buildStocks(j) {
     STOCKS = j;
     for (const x of j.exchanges) { x.stocks.sort((a, b) => b[3] - a[3]); x.up = x.stocks.filter((q) => q[3] > 0).length; x.down = x.stocks.filter((q) => q[3] < 0).length; x.avg = x.stocks.reduce((n, q) => n + q[3], 0) / x.stocks.length; }
-    drawStocks(); $("#boardBtn").hidden = false; renderBoard();
+    drawStocks(); if ($("#boardBtn")) $("#boardBtn").hidden = false; renderBoard();
   }
   // An exchange that is trading now gets a bright ring and full-strength bars; a closed one is dimmed.
   function drawStocks() {
@@ -759,7 +759,8 @@
     }
   }
   const openBoard = (mode) => { const b = $("#board"); b.hidden = !b.hidden && boardMode === mode; boardMode = mode; if (!b.hidden) { $("#panel").open = false; stopTour(); stopReplay(); closeMe(); select(null); renderBoard(); } };
-  $("#boardBtn").onclick = () => openBoard("markets"); $("#surfBtn").onclick = () => openBoard("surf");
+  if ($("#boardBtn")) $("#boardBtn").onclick = () => openBoard("markets");   // the ticker's Markets button (taken off the homepage)
+  $("#surfBtn").onclick = () => openBoard("surf");
   const loadStocks = () => getJson("../data/globe/stocks.json").then(buildStocks).catch(() => {});
 
   function layoutLabels() {
