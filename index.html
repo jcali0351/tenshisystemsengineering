@@ -242,6 +242,7 @@
   #boardBtn, #surfBtn { border:0; border-right:1px solid var(--line); font:inherit; font-size:10px; cursor:pointer; color:var(--ink); background:linear-gradient(90deg,rgba(124,58,237,.55),rgba(219,39,119,.45)); }
   #boardBtn[hidden], #surfBtn[hidden], #board[hidden] { display:none; }
   #surfBtn { background:linear-gradient(90deg,rgba(13,148,136,.6),rgba(37,99,235,.5)); }
+  #acts #surfBtn { background:linear-gradient(90deg,rgba(13,148,136,.6),rgba(37,99,235,.55)); border:1px solid var(--line); }   /* in the control panel beside Moon and Mars */
   #ticker .tag { padding:0 10px; }
   #board { position:fixed; left:14px; bottom:46px; width:380px; max-height:min(64vh,620px); display:flex; flex-direction:column; z-index:4; }
   #board .bh { display:flex; justify-content:space-between; align-items:center; padding:6px 8px; border-bottom:1px solid var(--line); }
@@ -922,6 +923,7 @@
     <button id="shBtn" type="button">&#8599; Share</button>
     <button id="plBtn" type="button" data-p="moon">&#9790; Moon</button>
     <button id="plBtn2" type="button" data-p="mars">&#9794; Mars</button>
+    <button id="surfBtn" type="button" hidden title="The biggest waves at surf spots around the world">&#8776; Surf report</button>
     <button id="sfxBtn" type="button" aria-pressed="false" title="Toggle sci-fi UI sounds">&#128263; SFX</button>
   </div>
 </header>
@@ -1012,7 +1014,7 @@
 <div id="hint" class="glass">Drag to spin &middot; scroll or pinch to zoom &middot; hover or click a point for details</div>
 <a id="cta" href="viz/world-pulse.html" target="_top">Explore full screen &rarr;</a>
 <section id="board" class="glass" hidden aria-label="Markets today"></section>
-<div id="ticker"><button id="boardBtn" class="tag" type="button" hidden><span class="dot delay"></span>Markets &#9652;</button><button id="surfBtn" class="tag" type="button" hidden>Surf report &#9652;</button><div id="tape" class="mono"></div></div>
+<div id="ticker"><button id="boardBtn" class="tag" type="button" hidden><span class="dot delay"></span>Markets &#9652;</button><div id="tape" class="mono"></div></div>
 <div id="msg"></div>
 <script src="viz/world-pulse.js?v=20261211phone"></script>
 
