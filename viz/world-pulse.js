@@ -1951,6 +1951,7 @@
       const w = await wiki(page), pic = realPic(w), t = pic ? null : await typical("sat");
       return { photo: pic ? { img: pic, link: w.url, credit: page === "Satellite" ? "A typical satellite, not this one" : RES(w.title), site: "Wikipedia" } : t.photo, wiki: w || (t && t.wiki), facts: orbitFacts(o.el), links };
     }
+    if (o.layer === "fires" && o.fire) return fireInfo(o);
     if (o.layer === "neo") { const w = await wiki("Near-Earth object"); return { photo: realPic(w) ? { img: w.img, link: w.url, credit: "A near-Earth asteroid, not this one", site: "Wikipedia" } : null, wiki: w, facts: [], links: [["NASA's close-approach list", "https://cneos.jpl.nasa.gov/ca/"]] }; }
     if (o.layer === "rail") { const w = await wiki("Rail transport in Finland"); return w && { photo: w.img ? { img: w.img, link: w.url, credit: "Rail in Finland", site: "Wikipedia" } : null, wiki: w, facts, links }; }
     // data centres: who runs it, and a typical data centre (their own pages show logos, not buildings)
@@ -2027,7 +2028,7 @@
     if (!sel) { tip.style.display = "none"; tip.classList.remove("card"); selEl.style.display = "none"; if (REL) REL.for = null; return; }
     if (card && narrow()) { $("#panel").open = false; $("#board").hidden = true; }
     showTip(sel, mx, my, card); if (brief && !brief.hidden) hideBrief();
-    if (PLANET === "earth" && ["planes", "ships", "space", "sats", "debris", "neo", "rail", "routes", "power", "mil", "net", "sky", "quakes", "events"].includes(sel.layer)) enrich(sel);
+    if (PLANET === "earth" && ["planes", "ships", "space", "sats", "debris", "neo", "fires", "rail", "routes", "power", "mil", "net", "sky", "quakes", "events"].includes(sel.layer)) enrich(sel);
     else showRelated(sel, { lines: [] });
   }
   function tap(mx, my, type) { const touch = type !== "mouse"; if (touch && doubleTap(mx, my)) return; select(pickAt(mx, my, touch ? 30 : 16), mx, my, touch || SMALL); }
@@ -2456,6 +2457,8 @@
       EXTRA = j; dropPicks("extra");
       // wildfire hotspots
       if (j.fires && j.fires.length) { const a = []; for (const [lon, lat, frp] of j.fires) { const p = ll(lon, lat), q = Math.min(1, Math.log10(1 + frp) / 3), c = mix3([1, 0.75, 0.25], [1, 0.25, 0.1], q); a.push(p[0], p[1], p[2], c[0], c[1], c[2], 0.55 + q * 0.45, 1.0 + q * 2.2, rnd()); }
+        for (const f of j.fires) picks.push({ p: ll(f[0], f[1]), layer: "fires", live: "extra", fire: f, kind: `Wildfire hotspot \u00b7 ${fireSize(f[2])}`, title: "Fire seen from space", sub: `${f[2]} MW of heat \u00b7 NASA FIRMS` });
+        buildFireMarks(j.fires);
         dyn("fires").set(a); L.fires.count(j.fires.length); L.fires.status("live", "fire hotspots seen from space today and yesterday · NASA FIRMS (VIIRS on NOAA-21), the brightest 15,000"); }
       else L.fires.status("off", j.status && j.status.fires === "no key" ? "switches on once a free NASA FIRMS key is added to the server" : "no hotspots in the latest download");
       // weather balloons, lifted to their height (drawn six times higher than true so they read)
@@ -2491,6 +2494,81 @@
     if (L.buoys.on && M.buoys) drawPoints(M.buoys, t, { lift: 0.0015, twinkle: 0.35, wave: 0 });
     if (L.rad.on && M.rad) drawPoints(M.rad, t, { lift: 0.002, twinkle: 0.5 });
     if (L.neo.on && NEOS.length) { drawLines(M.neoLines, t, { lift: 0, pulse: 0.8, freq: 3, speed: 0.2, hot: [1, 0.95, 0.8] }); const a = [], now0 = Date.now(); for (const o of NEOS) { const p = neoPos(o, now0); a.push(p[0], p[1], p[2], 1, 0.88, 0.6, 1, 4.6, 0.5); } dyn("neos").set(a); drawPoints(M.neos, t, { twinkle: 0.1 }); }
+  }
+
+  /* ---------- wildfires, explained: flame markers on the biggest clusters, and a card for every hotspot ----------
+     Hotspots are grouped on a 1.5-degree grid; the twelve hottest groups get a flame marker and a label. Every hotspot
+     and marker opens a card: a real fire photo (savanna or forest, chosen by region), where it is (NASA's name for a
+     tracked fire nearby, else the nearest airport's town), when it was seen and whether by day or night, how intense,
+     how many hotspots burn around it, and what usually causes fires there at this time of year (worded as typical,
+     never as certain: the satellite sees heat, not the cause), with a link to NASA's own fire map at that spot. */
+  const FIRE_POOL = { savanna: ["Route Bimbila-Yendi, Ghana.JPG", "Gambian bushfire.jpg", "Fire hawks.jpg", "Burning grass kazi.jpg", "Sheyenne National Grasslands Prescribed Fire 10-21-23 (53922439102).jpg"],
+    forest: ["Pioneer Fire - Night - Flames fury burn trees.jpg", "Huge fire flames from forest fire.jpg", "Flames of fire in forest.jpg", "Creeping Flames through the Ponderosa Forest (54210807661).jpg", "Glacier National Park fires at night (110e3004-fa48-4385-898e-e055aeca1251).jpg", "Task Force Utah on Autumn Lane fire night shift.jpg", "Border 2 Fire on mountainside at night 8-03-2026.jpg"] };
+  const inBox = (lon, lat, b) => lon >= b[0] && lon <= b[2] && lat >= b[1] && lat <= b[3];
+  // [box west, south, east, north], months (1-12), savanna?, what is usually happening
+  const FIRE_CONTEXT = [
+    [[46, 23, 52, 31.5], null, false, "This spot sits in one of the world's big oil fields. Satellites see gas flares at oil and gas wells as hot spots too, so this may be a flare rather than a wildfire."],
+    [[5, 4, 8, 6.5], null, false, "This is the Niger Delta, crowded with oil wells. Many hot spots here are gas flares rather than wildfires."],
+    [[70, 58, 80, 64], null, false, "West Siberia's oil and gas fields lie here; steady hot spots are often gas flares."],
+    [[-104, 31, -101, 33], null, false, "The Permian Basin, a major US oil field: steady hot spots here are often gas flares rather than wildfires."],
+    [[73, 28, 78, 32.5], [10, 11], false, "October and November are stubble-burning season in Punjab and Haryana: farmers burn rice straw after the harvest to clear fields for wheat. The smoke drifts over Delhi."],
+    [[-18, 4, 40, 17], [11, 12, 1, 2, 3], true, "It is the dry season in the Sahel and the savannas south of it. Most fires here now are lit on purpose: farmers clearing fields and stubble, herders renewing grazing, hunters driving game. The grass burns fast and grows back with the rains."],
+    [[10, -20, 42, -4], [5, 6, 7, 8, 9, 10], true, "It is the dry season in the southern African savannas. Most fires here are lit to clear farmland and renew grazing, with some wildfires; the grass recovers with the rains."],
+    [[-75, -20, -40, 5], [7, 8, 9, 10, 11], false, "It is the dry season in the Amazon and the Brazilian savanna. Many fires are set to clear forest or renew pasture, and some escape into the forest."],
+    [[95, 10, 110, 25], [1, 2, 3, 4], false, "It is burning season in mainland Southeast Asia: farmers burn rice stubble and hill fields before planting, and the smoke builds into a regional haze."],
+    [[120, -20, 150, -11], [5, 6, 7, 8, 9, 10, 11], true, "Northern Australia's tropical savanna burns every dry season. Much of it is planned burning early in the season, often by Aboriginal rangers, to stop fiercer fires later."],
+    [[113, -39, 154, -25], [11, 12, 1, 2], false, "It is summer bushfire season in southern Australia: hot, dry, windy days can turn a spark into a fast-moving fire."],
+    [[-125, 32, -114, 49], [6, 7, 8, 9, 10, 11], false, "It is fire season in the western United States: dry forests and brush burn, often driven by wind."],
+    [[-10, 35, 30, 45], [6, 7, 8, 9], false, "It is summer fire season around the Mediterranean, when dry scrub and pine forest burn easily."],
+    [[-170, 48, -50, 72], [5, 6, 7, 8, 9], false, "It is summer in the northern forests of Canada and Alaska, where lightning starts many fires deep in the boreal forest."],
+    [[60, 48, 180, 72], [4, 5, 6, 7, 8, 9], false, "It is fire season in the Siberian forest and steppe, where farm burning and lightning both start fires."]];
+  function fireContext(lon, lat, month) {
+    for (const [b, months, sav, text] of FIRE_CONTEXT) if (inBox(lon, lat, b) && (!months || months.includes(month))) return { text, savanna: sav, flare: !months };
+    const sav = Math.abs(lat) < 20; return { text: "A fire seen from orbit. It may be a wildfire, a planned burn, farmland or stubble being cleared, or an industrial heat source: the satellite sees the heat, not the cause.", savanna: sav };
+  }
+  const fireSize = (frp) => frp < 5 ? "small" : frp < 20 ? "moderate" : frp < 100 ? "large" : "very intense";
+  let AIRPORTS = null;
+  function placeNear(p) {
+    const ev = picks.filter((x) => x.layer === "events" && /fire/i.test(x.kind)).map((x) => ({ x, d: kmTo(p, x.p) })).sort((a, b) => a.d - b.d)[0];
+    if (ev && ev.d < 80) return { name: ev.x.title, tracked: true };
+    if (!AIRPORTS) AIRPORTS = picks.filter((x) => x.layer === "routes");
+    let best = null, bd = 1e9; for (const a of AIRPORTS) { const d = kmTo(p, a.p); if (d < bd) { bd = d; best = a; } }
+    if (!best) return null; const town = (best.sub || best.title).split(",")[0].trim(), cc = ((best.sub || "").split(",")[1] || "").trim();
+    const [lo1, la1] = toLL(best.p), [lo2, la2] = toLL(p), y = Math.sin((lo2 - lo1) * DEG) * Math.cos(la2 * DEG), x = Math.cos(la1 * DEG) * Math.sin(la2 * DEG) - Math.sin(la1 * DEG) * Math.cos(la2 * DEG) * Math.cos((lo2 - lo1) * DEG);
+    const dir = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(((Math.atan2(y, x) / DEG + 360) % 360) / 45) % 8], km = Math.round(bd / (bd > 100 ? 10 : 1)) * (bd > 100 ? 10 : 1);
+    return { town, name: bd < 15 ? `near ${town}${cc ? ", " + cc : ""}` : `${km.toLocaleString("en-US")} km ${dir} of ${town}${cc ? ", " + cc : ""}`, km: bd };
+  }
+  const FIREMK = [];
+  function buildFireMarks(list) {
+    for (const m of FIREMK) m.el.remove(); FIREMK.length = 0;
+    const g = new Map();
+    for (const f of list) { const k = Math.floor(f[1] / 1.5) + "," + Math.floor(f[0] / 1.5), c = g.get(k) || g.set(k, { n: 0, sum: 0, max: 0, lon: 0, lat: 0, w: 0, top: null }).get(k), w = f[2] + 1;
+      c.n++; c.sum += f[2]; c.lon += f[0] * w; c.lat += f[1] * w; c.w += w; if (f[2] > c.max) { c.max = f[2]; c.top = f; } }
+    // the hottest groups, at least 450 km apart so the labels don't pile up where a whole region is burning
+    const top = []; for (const c of [...g.values()].filter((c) => c.n >= 8).sort((a, b) => b.sum - a.sum)) { c.p = ll(c.lon / c.w, c.lat / c.w);
+      if (!top.some((t) => kmTo(t.p, c.p) < 450)) top.push(c); if (top.length >= 12) break; }
+    for (const c of top) { const lon = c.lon / c.w, lat = c.lat / c.w, p = c.p, near = placeNear(p), flare = fireContext(lon, lat, new Date().getUTCMonth() + 1).flare, size = flare ? "Likely gas flares" : c.sum > 3000 ? "Major fire" : c.sum > 800 ? "Large fire" : "Fire";
+      const o = { layer: "fires", fire: c.top, cluster: c, p, kind: `${size} · ${c.n.toLocaleString("en-US")} hotspots`, title: near ? (near.tracked ? near.name : (flare ? "Hot spots " : "Fires ") + near.name) : "Fire cluster", sub: `${Math.round(c.sum).toLocaleString("en-US")} MW of heat seen from orbit · NASA FIRMS` };
+      const el = document.createElement("button"); el.type = "button"; el.className = "firemk"; el.innerHTML = `<svg viewBox="0 0 24 32" aria-hidden="true"><defs><linearGradient id="fg" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ff3d00"/><stop offset=".55" stop-color="#ff9a1f"/><stop offset="1" stop-color="#ffe66b"/></linearGradient></defs><path d="M12 1c1 6 8 9 8 18a8 8 0 0 1-16 0c0-5 3-7 4-11 1 3 2 4 3 4 0-4 0-7 1-11z" fill="url(#fg)"/><path d="M12 16c.5 3 4 4 4 8a4 4 0 0 1-8 0c0-2 1.5-3 2-5 .6 1.3 1.2 1.8 2 2-.2-1.8-.2-3.2 0-5z" fill="#fff3b0" opacity=".9"/></svg><span>${esc(size)}${near && near.town && !near.tracked && near.km < 300 ? " near " + esc(near.town) : ""} · ${c.n.toLocaleString("en-US")} hotspots</span>`;
+      el.title = o.title; el.onclick = (e) => { e.stopPropagation(); select(o, e.clientX, e.clientY, narrow() || SMALL); };
+      $("#labels").appendChild(el); FIREMK.push({ el, o, p }); }
+  }
+  function layoutFireMarks() {
+    const on = L.fires && L.fires.on && PLANET === "earth" && !replay.on && !EMBED;
+    for (const m of FIREMK) { if (!on || !facing(m.p)) { m.el.style.display = "none"; continue; } const s = project(m.p); m.el.style.display = "flex"; m.el.style.left = s[0].toFixed(1) + "px"; m.el.style.top = s[1].toFixed(1) + "px"; }
+  }
+  async function fireInfo(o) {
+    const f = o.fire || [0, 0, 0], p = o.p, [lon, lat] = toLL(p), month = new Date().getUTCMonth() + 1, ctx = fireContext(lon, lat, month);
+    const pool = FIRE_POOL[ctx.savanna ? "savanna" : "forest"], file = pool[hashStr(o.title + lon.toFixed(2) + lat.toFixed(2)) % pool.length], c = ctx.flare ? null : await commons(file);
+    const facts = [], near = o.cluster ? null : placeNear(p);
+    if (near) facts.push(["Where", near.name]);
+    if (f[3]) facts.push(["Seen", `${f[3]} at ${String(f[4]).padStart(4, "0").replace(/(\d\d)(\d\d)/, "$1:$2")} UTC, ${f[5] === "N" ? "at night" : "by day"}`]);
+    facts.push(["Heat", `${(o.cluster ? o.cluster.max : f[2]).toLocaleString("en-US")} MW at its hottest point: ${fireSize(o.cluster ? o.cluster.max : f[2])}`]);
+    let n = 0, sum = 0; if (EXTRA && EXTRA.fires) for (const g of EXTRA.fires) { if (Math.abs(g[1] - lat) > 0.6 || kmTo(p, ll(g[0], g[1])) > 50) continue; n++; sum += g[2]; }
+    facts.push(["Around it", `${n.toLocaleString("en-US")} hotspot${n === 1 ? "" : "s"} within 50 km${n > 40 ? ": a big fire front, or many fields burning at once" : n > 8 ? ": several fires close together" : ""}`]);
+    const text = `${ctx.text} The heat figure is fire radiative power, the energy the fire gives off as measured from orbit; a typical grass fire gives a few to a few dozen megawatts, a raging forest fire hundreds.`;
+    return { photo: c ? { img: c.img, link: c.link, credit: `A typical ${ctx.savanna ? "grass and savanna fire" : "forest fire"}, not this one. Photo: ${c.by || "Wikimedia Commons"}${c.lic ? ", " + c.lic : ""}`, site: "Wikimedia Commons" } : null,
+      wiki: { text, title: "What is going on", url: null }, facts, links: [["See it on NASA's fire map", `https://firms.modaps.eosdis.nasa.gov/map/#d:24hrs;@${lon.toFixed(3)},${lat.toFixed(3)},9.0z`]] };
   }
 
   /* ---------- the minimap in the homepage's control panel draws from these (window._wpMini) ----------
@@ -2939,7 +3017,7 @@
     pass(P_COMP, null, (u) => { bindTex(0, RT.scene, u.uScene); bindTex(1, RT.b1[0], u.uB1); bindTex(2, RT.b2[0], u.uB2); bindTex(3, RT.b3[0], u.uB3); gl.uniform1f(u.uTime, t % 100); gl.uniform2f(u.uRes, RT.w, RT.h); });
     gl.enable(gl.BLEND);
     gl.bindVertexArray(null);
-    if (frame % 2 === 0) { layoutLabels(); layoutSky(); layoutMoon(); layoutBody(); layoutIss(); layoutSkyWorlds(); layoutScenario(); }
+    if (frame % 2 === 0) { layoutLabels(); layoutSky(); layoutMoon(); layoutBody(); layoutIss(); layoutSkyWorlds(); layoutScenario(); layoutFireMarks(); }
     trackSel(t); trackMe(); if (frame % 15 === 0) updateHead(dt * 15); if (me.on && frame % 60 === 0) renderMe();
   }
 

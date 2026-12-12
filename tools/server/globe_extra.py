@@ -10,7 +10,7 @@ Writes into data/live/ (untracked, beside the site):
     radiation   Safecast fixed sensors read in the last 30 days: [lon, lat, uSv/h, place, country]
     asteroids   NASA JPL close approaches (7 days back to 30 ahead, within 0.05 au): [name, time ms, dist au, km/s, H]
     fires       NASA FIRMS hotspots from VIIRS on NOAA-21 (Suomi NPP stopped in Nov 2026), today and yesterday (UTC) (only with a FIRMS map key in /etc/tenshi/firms.key or FIRMS_KEY):
-                [lon, lat, fire radiative power MW]
+                [lon, lat, fire radiative power MW, date, time hhmm UTC, D or N]
 Each source is fetched on its own; one failing leaves the others (and the last good copy of it) in place.
 Python standard library only. Usage: globe_extra.py OUT_DIR
 """
@@ -116,7 +116,7 @@ def fires():
     rows = list(csv.DictReader(io.StringIO(get(f"https://firms.modaps.eosdis.nasa.gov/api/area/csv/{key}/VIIRS_NOAA21_NRT/-180,-90,180,90/2", 180).decode("utf-8"))))
     rows = [r for r in rows if r.get("confidence", "n") != "l"]
     rows.sort(key=lambda r: -float(r.get("frp") or 0))
-    return [[round(float(r["longitude"]), 2), round(float(r["latitude"]), 2), round(float(r.get("frp") or 0), 1)] for r in rows[:15000]]
+    return [[round(float(r["longitude"]), 2), round(float(r["latitude"]), 2), round(float(r.get("frp") or 0), 1), r.get("acq_date", ""), r.get("acq_time", ""), r.get("daynight", "")] for r in rows[:15000]]
 
 
 def main():
