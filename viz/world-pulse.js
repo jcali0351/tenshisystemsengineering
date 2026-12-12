@@ -58,8 +58,9 @@
     return m;
   }
 
-  // Shared: how visible a place on the globe is from the camera (the far side shows through very faintly).
-  const VIS = `uniform vec3 uCam; float vis(vec3 n){ return mix(0.05, 1.0, smoothstep(-0.03, 0.05, dot(n, uCam) - 1.0)); }`;
+  // Shared: how visible a place on the globe is from the camera. The far side is hidden completely (since 2026-12-12):
+  // at even 5% the hundreds of thousands of dots and streaks back there added up to a haze across the near side.
+  const VIS = `uniform vec3 uCam; float vis(vec3 n){ return smoothstep(-0.03, 0.05, dot(n, uCam) - 1.0); }`;
   const DOT_FS = `in vec4 vColor; out vec4 o; void main(){ float d = length(gl_PointCoord - 0.5); float a = smoothstep(0.5, 0.12, d); o = vec4(vColor.rgb, vColor.a * a); }`;
 
   const P_POINT = program(`in vec3 aPos; in vec4 aColor; in float aSize; in float aSeed;
@@ -131,7 +132,7 @@
       gl_Position = uMVP * vec4(p, 1.0); float h = aEl1.x - 1.0;
       vec3 c = uTint.w > 0.5 ? uTint.rgb * (0.8 + 0.4 * aEl2.w) : mix(vec3(0.25, 1.0, 0.4), vec3(0.55, 1.0, 0.6), aEl2.w);   // every satellite a green dot (debris: its tint)
       float fade = 1.0 - aLag / 30.0;
-      vColor = vec4(c, (aLag > 0.0 ? 0.4 : 0.95) * fade * mix(0.12, 1.0, smoothstep(-0.05, 0.05, dot(normalize(p), uCam) - 1.0 / length(p)))); gl_PointSize = max(1.0, (aLag > 0.0 ? 0.9 : 1.25) * uPx * uSz); }`, DOT_FS);
+      vColor = vec4(c, (aLag > 0.0 ? 0.4 : 0.95) * fade * smoothstep(-0.05, 0.05, dot(normalize(p), uCam) - 1.0 / length(p))); gl_PointSize = max(1.0, (aLag > 0.0 ? 0.9 : 1.25) * uPx * uSz); }`, DOT_FS);
 
   // The Moon: points on a sphere, lit by the real sun direction; the half turned away from the camera is not drawn.
   const P_MOON = program(`in vec3 aPos; in float aAlb; in float aSeed;
