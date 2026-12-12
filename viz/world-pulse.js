@@ -2458,7 +2458,7 @@
       // wildfire hotspots
       if (j.fires && j.fires.length) { const a = []; for (const [lon, lat, frp] of j.fires) { const p = ll(lon, lat), q = Math.min(1, Math.log10(1 + frp) / 3), c = mix3([1, 0.75, 0.25], [1, 0.25, 0.1], q); a.push(p[0], p[1], p[2], c[0], c[1], c[2], 0.55 + q * 0.45, 1.0 + q * 2.2, rnd()); }
         for (const f of j.fires) picks.push({ p: ll(f[0], f[1]), layer: "fires", live: "extra", fire: f, kind: `Wildfire hotspot \u00b7 ${fireSize(f[2])}`, title: "Fire seen from space", sub: `${f[2]} MW of heat \u00b7 NASA FIRMS` });
-        buildFireMarks(j.fires);
+        buildFireMarks(j.fires); FIRE_A = a; FIRE_T = j.fires.map(fireTime);
         dyn("fires").set(a); L.fires.count(j.fires.length); L.fires.status("live", "fire hotspots seen from space today and yesterday · NASA FIRMS (VIIRS on NOAA-21), the brightest 15,000"); }
       else L.fires.status("off", j.status && j.status.fires === "no key" ? "switches on once a free NASA FIRMS key is added to the server" : "no hotspots in the latest download");
       // weather balloons, lifted to their height (drawn six times higher than true so they read)
@@ -2488,7 +2488,7 @@
   }
   function drawMore(t, live) {
     if (L.debris.on && M.debris) { const u = use(P_SAT, t), rt = live ? Date.now() : replayTime(); if (!live) gl.uniform1f(u.uNow, t + (rt - Date.now()) / 1000); gl.uniform1f(u.uGmst, gmst(rt)); gl.uniform4f(u.uTint, 0.9, 0.9, 0.98, 1); gl.uniform1f(u.uSz, 1.9); gl.bindVertexArray(M.debris.vao); gl.drawArrays(gl.POINTS, 0, M.debris.count); }
-    if (!live) return;
+    if (!live) { if (L.fires.on && FIRE_T) { { const T = replayTime(); if (Math.abs(T - FIRE_AT) > 120000) { FIRE_AT = T; fireReplay(T); } } if (M.firesRp) drawPoints(M.firesRp, t, { lift: 0.0015, twinkle: 0.5 }); } return; }
     if (L.fires.on && M.fires) drawPoints(M.fires, t, { lift: 0.0015, twinkle: 0.9 });
     if (L.balloons.on && M.balloons) { drawLines(M.balloonLines, t, { lift: 0 }); drawPoints(M.balloons, t, { twinkle: 0.2 }); }
     if (L.buoys.on && M.buoys) drawPoints(M.buoys, t, { lift: 0.0015, twinkle: 0.35, wave: 0 });
@@ -2537,6 +2537,18 @@
     const [lo1, la1] = toLL(best.p), [lo2, la2] = toLL(p), y = Math.sin((lo2 - lo1) * DEG) * Math.cos(la2 * DEG), x = Math.cos(la1 * DEG) * Math.sin(la2 * DEG) - Math.sin(la1 * DEG) * Math.cos(la2 * DEG) * Math.cos((lo2 - lo1) * DEG);
     const dir = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(((Math.atan2(y, x) / DEG + 360) % 360) / 45) % 8], km = Math.round(bd / (bd > 100 ? 10 : 1)) * (bd > 100 ? 10 : 1);
     return { town, name: bd < 15 ? `near ${town}${cc ? ", " + cc : ""}` : `${km.toLocaleString("en-US")} km ${dir} of ${town}${cc ? ", " + cc : ""}`, km: bd };
+  }
+  /* In the 24-hour replay the fires light up when the satellite saw them: each one flashes white-hot as it appears, then
+     settles to its colour; only the fires seen in the 24 hours before the replay's moment are drawn. NOAA-21 crosses each
+     place around 1:30 in the afternoon and again around 1:30 at night, so the fires arrive in bands that follow its orbit. */
+  let FIRE_A = null, FIRE_T = null, FIRE_N = 0, FIRE_AT = 0;          // FIRE_AT: the replay moment last drawn (redrawn every 2 minutes of replay time)
+  const fireTime = (f) => { if (!f[3]) return NaN; const [y, m, d] = String(f[3]).split("-").map(Number), hm = String(f[4]).padStart(4, "0"); return Date.UTC(y, m - 1, d, +hm.slice(0, 2), +hm.slice(2)); };
+  function fireReplay(T) {
+    const out = [], A = FIRE_A; let n = 0;
+    for (let i = 0; i < FIRE_T.length; i++) { const ft = FIRE_T[i], age = T - ft; if (!(age >= 0 && age < 86400000)) continue; n++;
+      const k = i * 9, fresh = Math.max(0, 1 - age / 5400000);                  // the first hour and a half: a white-hot flash, fading
+      out.push(A[k], A[k + 1], A[k + 2], A[k + 3] + (1 - A[k + 3]) * fresh, A[k + 4] + (1 - A[k + 4]) * fresh * 0.9, A[k + 5] + (1 - A[k + 5]) * fresh * 0.7, Math.min(1, A[k + 6] + fresh * 0.5), A[k + 7] * (1 + fresh * 1.6), A[k + 8]); }
+    dyn("firesRp").set(out); FIRE_N = n;
   }
   const FIREMK = [];
   function buildFireMarks(list) {
@@ -2658,7 +2670,7 @@
     stopTour(); closeMe(); select(null);
     Object.assign(replay, { on: true, f: 0, play: true, base: Date.now(), hold: 0 });
     if (L.planes.on) wantHistory();
-    const rn = $("#rp .rn"); if (rn) rn.textContent = "Replaying day and night, earthquakes, satellite orbits and the day's air traffic (the positions your server recorded, a frame every 20 minutes). Ships, trains, wind, the sea and weather are live-only, so they are hidden until you return to live.";
+    const rn = $("#rp .rn"); if (rn) rn.textContent = "Replaying day and night, earthquakes, wildfires as the satellite spotted them, satellite orbits and the day's air traffic (the positions your server recorded, a frame every 20 minutes). Ships, trains, wind, the sea and weather are live-only, so they are hidden until you return to live.";
     $("#rp").hidden = false; $("#board").hidden = true; if (narrow()) $("#panel").open = false; $("#rpPlay").textContent = "❚❚"; $("#rpBtn").textContent = "■ Live";
   }
   function stopReplay() { if (!replay.on) return; replay.on = false; $("#rp").hidden = true; $("#rpBtn").textContent = "↺ Replay 24 h"; SUN = sunDir(); buildQuakes(null); }
@@ -2668,7 +2680,7 @@
     const T = replayTime(); SUN = sunDir(new Date(T));
     const hs = L.planes.on ? stepHistory(T) : null;
     if (frame % 5 === 0) { const n = buildQuakes(T);
-      $("#rpTime").textContent = new Date(T).toUTCString().slice(5, 22) + " UTC"; $("#rpN").textContent = [L.quakes.on ? `${num(n)} earthquake${n === 1 ? "" : "s"} so far` : "", hs ? (hs.before ? "aircraft: recording started later" : `${num(hs.n)} aircraft`) : ""].filter(Boolean).join(" · ");
+      $("#rpTime").textContent = new Date(T).toUTCString().slice(5, 22) + " UTC"; $("#rpN").textContent = [L.quakes.on ? `${num(n)} earthquake${n === 1 ? "" : "s"} so far` : "", L.fires.on && FIRE_T ? `${num(FIRE_N)} fire hotspots in the last 24 h` : "", hs ? (hs.before ? "aircraft: recording started later" : `${num(hs.n)} aircraft`) : ""].filter(Boolean).join(" · ");
       if (!replay.scrub) $("#rpRange").value = Math.round(replay.f * 1000); }
   }
 
