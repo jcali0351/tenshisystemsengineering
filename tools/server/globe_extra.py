@@ -9,7 +9,7 @@ Writes into data/live/ (untracked, beside the site):
     buoys       NOAA NDBC latest observations: [lon, lat, station, wave m, water C, wind m/s, period s]
     radiation   Safecast fixed sensors read in the last 30 days: [lon, lat, uSv/h, place, country]
     asteroids   NASA JPL close approaches (7 days back to 30 ahead, within 0.05 au): [name, time ms, dist au, km/s, H]
-    fires       NASA FIRMS VIIRS hotspots, today and yesterday (UTC) (only with a FIRMS map key in /etc/tenshi/firms.key or FIRMS_KEY):
+    fires       NASA FIRMS hotspots from VIIRS on NOAA-21 (Suomi NPP stopped in Nov 2026), today and yesterday (UTC) (only with a FIRMS map key in /etc/tenshi/firms.key or FIRMS_KEY):
                 [lon, lat, fire radiative power MW]
 Each source is fetched on its own; one failing leaves the others (and the last good copy of it) in place.
 Python standard library only. Usage: globe_extra.py OUT_DIR
@@ -113,7 +113,7 @@ def fires():
     key = os.environ.get("FIRMS_KEY") or (open("/etc/tenshi/firms.key", encoding="utf-8-sig").read().strip().strip("﻿") if os.path.exists("/etc/tenshi/firms.key") else "")   # utf-8-sig: a key pasted through PowerShell can carry a hidden BOM
     if not key:
         return None
-    rows = list(csv.DictReader(io.StringIO(get(f"https://firms.modaps.eosdis.nasa.gov/api/area/csv/{key}/VIIRS_SNPP_NRT/world/2", 120).decode("utf-8"))))
+    rows = list(csv.DictReader(io.StringIO(get(f"https://firms.modaps.eosdis.nasa.gov/api/area/csv/{key}/VIIRS_NOAA21_NRT/-180,-90,180,90/2", 180).decode("utf-8"))))
     rows = [r for r in rows if r.get("confidence", "n") != "l"]
     rows.sort(key=lambda r: -float(r.get("frp") or 0))
     return [[round(float(r["longitude"]), 2), round(float(r["latitude"]), 2), round(float(r.get("frp") or 0), 1)] for r in rows[:15000]]
