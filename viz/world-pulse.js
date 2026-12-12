@@ -2558,9 +2558,10 @@
       out.push(A[k], A[k + 1], A[k + 2], A[k + 3] + (1 - A[k + 3]) * fresh, A[k + 4] + (1 - A[k + 4]) * fresh * 0.9, A[k + 5] + (1 - A[k + 5]) * fresh * 0.7, Math.min(1, A[k + 6] + fresh * 0.5), A[k + 7] * (1 + fresh * 1.6), A[k + 8]); }
     dyn("firesRp").set(out); FIRE_N = n;
   }
+  // The biggest fire clusters, as data only (no labels on the globe since 2026-12-12): the AI guide reads them.
   const FIREMK = [];
   function buildFireMarks(list) {
-    for (const m of FIREMK) m.el.remove(); FIREMK.length = 0;
+    FIREMK.length = 0;
     const g = new Map();
     for (const f of list) { const k = Math.floor(f[1] / 1.5) + "," + Math.floor(f[0] / 1.5), c = g.get(k) || g.set(k, { n: 0, sum: 0, max: 0, lon: 0, lat: 0, w: 0, top: null }).get(k), w = f[2] + 1;
       c.n++; c.sum += f[2]; c.lon += f[0] * w; c.lat += f[1] * w; c.w += w; if (f[2] > c.max) { c.max = f[2]; c.top = f; } }
@@ -2569,13 +2570,7 @@
       if (!top.some((t) => kmTo(t.p, c.p) < 450)) top.push(c); if (top.length >= 12) break; }
     for (const c of top) { const lon = c.lon / c.w, lat = c.lat / c.w, p = c.p, near = placeNear(p), flare = fireContext(lon, lat, new Date().getUTCMonth() + 1).flare, size = flare ? "Likely gas flares" : c.sum > 3000 ? "Major fire" : c.sum > 800 ? "Large fire" : "Fire";
       const o = { layer: "fires", fire: c.top, cluster: c, p, kind: `${size} · ${c.n.toLocaleString("en-US")} hotspots`, title: near ? (near.tracked ? near.name : (flare ? "Hot spots " : "Fires ") + near.name) : "Fire cluster", sub: `${Math.round(c.sum).toLocaleString("en-US")} MW of heat seen from orbit · NASA FIRMS` };
-      const el = document.createElement("button"); el.type = "button"; el.className = "firemk"; el.innerHTML = `<svg viewBox="0 0 24 32" aria-hidden="true"><defs><linearGradient id="fg" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ff3d00"/><stop offset=".55" stop-color="#ff9a1f"/><stop offset="1" stop-color="#ffe66b"/></linearGradient></defs><path d="M12 1c1 6 8 9 8 18a8 8 0 0 1-16 0c0-5 3-7 4-11 1 3 2 4 3 4 0-4 0-7 1-11z" fill="url(#fg)"/><path d="M12 16c.5 3 4 4 4 8a4 4 0 0 1-8 0c0-2 1.5-3 2-5 .6 1.3 1.2 1.8 2 2-.2-1.8-.2-3.2 0-5z" fill="#fff3b0" opacity=".9"/></svg><span>${esc(size)}${near && near.town && !near.tracked && near.km < 300 ? " near " + esc(near.town) : ""} · ${c.n.toLocaleString("en-US")} hotspots</span>`;
-      el.title = o.title; el.onclick = (e) => { e.stopPropagation(); select(o, e.clientX, e.clientY, narrow() || SMALL); };
-      $("#labels").appendChild(el); FIREMK.push({ el, o, p }); }
-  }
-  function layoutFireMarks() {
-    const on = L.fires && L.fires.on && PLANET === "earth" && !replay.on && !EMBED;
-    for (const m of FIREMK) { if (!on || !facing(m.p)) { m.el.style.display = "none"; continue; } const s = project(m.p); m.el.style.display = "flex"; m.el.style.left = s[0].toFixed(1) + "px"; m.el.style.top = s[1].toFixed(1) + "px"; }
+      FIREMK.push({ o, p }); }
   }
   async function fireInfo(o) {
     const f = o.fire || [0, 0, 0], p = o.p, [lon, lat] = toLL(p), month = new Date().getUTCMonth() + 1, ctx = fireContext(lon, lat, month);
@@ -3130,7 +3125,7 @@
     pass(P_COMP, null, (u) => { bindTex(0, RT.scene, u.uScene); bindTex(1, RT.b1[0], u.uB1); bindTex(2, RT.b2[0], u.uB2); bindTex(3, RT.b3[0], u.uB3); gl.uniform1f(u.uTime, t % 100); gl.uniform2f(u.uRes, RT.w, RT.h); });
     gl.enable(gl.BLEND);
     gl.bindVertexArray(null);
-    if (frame % 2 === 0) { layoutLabels(); layoutSky(); layoutMoon(); layoutBody(); layoutIss(); layoutSkyWorlds(); layoutScenario(); layoutFireMarks(); }
+    if (frame % 2 === 0) { layoutLabels(); layoutSky(); layoutMoon(); layoutBody(); layoutIss(); layoutSkyWorlds(); layoutScenario(); }
     trackSel(t); trackMe(); if (frame % 15 === 0) updateHead(dt * 15); if (me.on && frame % 60 === 0) renderMe();
   }
 
