@@ -89,6 +89,12 @@ __DOMAIN__ {
 		}
 		reverse_proxy 127.0.0.1:9124
 	}
+	handle /api/ai/* {
+		request_body {
+			max_size 32KB
+		}
+		reverse_proxy 127.0.0.1:9127
+	}
 	handle /api/scores* {
 		request_body {
 			max_size 8KB

@@ -176,6 +176,23 @@ NoNewPrivileges=true
 WantedBy=multi-user.target
 EOF
 
+echo "== 8c. World Pulse AI guide (tools/server/ai_service.py): /api/ai/* on the website, Claude behind it"
+# The key goes in /etc/tenshi/anthropic.key (root:tenshi 640), put there by the owner; without it the guide stays off.
+[ -x /srv/tenshi/ai-venv/bin/python ] || python3 -m venv /srv/tenshi/ai-venv
+/srv/tenshi/ai-venv/bin/pip install -q --upgrade anthropic
+cat > /etc/systemd/system/tenshi-ai.service <<EOF
+[Unit]
+Description=World Pulse AI guide (Claude)
+After=network.target
+[Service]
+User=tenshi
+ExecStart=/srv/tenshi/ai-venv/bin/python $APP/tools/server/ai_service.py
+Restart=always
+NoNewPrivileges=true
+[Install]
+WantedBy=multi-user.target
+EOF
+
 echo "== 8b. Web file manager (File Browser) for files.$DOMAIN, over /srv/tenshi"
 FB_VERSION=2.63.23
 if ! /usr/local/bin/filebrowser version 2>/dev/null | grep -q "v$FB_VERSION"; then
@@ -260,10 +277,12 @@ echo "*/5 * * * * root /usr/local/bin/tenshi-deploy" > /etc/cron.d/tenshi-deploy
 echo "*/4 * * * * tenshi flock -n /tmp/tenshi-planes.lock /usr/bin/python3 /srv/tenshi/app/tools/server/globe_planes.py /srv/tenshi/app/data/live 2>&1 | logger -t tenshi-planes" > /etc/cron.d/tenshi-planes
 # World Pulse: debris, balloons, buoys, radiation, asteroids and (with a FIRMS key) fires, every 20 minutes
 echo "*/20 * * * * tenshi flock -n /tmp/tenshi-extra.lock /usr/bin/python3 /srv/tenshi/app/tools/server/globe_extra.py /srv/tenshi/app/data/live 2>&1 | logger -t tenshi-extra" > /etc/cron.d/tenshi-extra
+# World Pulse: the AI-written "Right now on Earth" briefing (with the Claude key), five minutes past every hour
+echo "5 * * * * tenshi flock -n /tmp/tenshi-brief.lock /srv/tenshi/ai-venv/bin/python /srv/tenshi/app/tools/server/ai_service.py --brief /srv/tenshi/app/data/live 2>&1 | logger -t tenshi-ai" > /etc/cron.d/tenshi-brief
 
 echo "== 12. Start everything"
 systemctl daemon-reload
-systemctl enable --now tenshi-tls-ask tenshi-cms tenshi-contact tenshi-scores tenshi-files >/dev/null
+systemctl enable --now tenshi-tls-ask tenshi-cms tenshi-contact tenshi-scores tenshi-files tenshi-ai >/dev/null
 systemctl restart tenshi-cms
 systemctl reload caddy || systemctl restart caddy
 sleep 3

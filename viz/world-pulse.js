@@ -1997,6 +1997,7 @@
     for (const b of box.querySelectorAll("button.ic-nr")) b.onclick = () => goTo(rel.rows[+b.dataset.i].o);
     box.querySelector(".ic-sh:not(.ic-fo)").onclick = share;
     const fo = box.querySelector(".ic-fo"); if (fo) fo.onclick = () => { if (follow.o && follow.o.title === o.title) stopFollow(); else startFollow(o); refreshFollowBtn(); };
+    aiExplainBtn(box, o);
     const img = box.querySelector("img"); if (img) { img.onload = refit; img.onerror = () => { img.closest("a").remove(); refit(); }; }
     refit();
   }
@@ -2337,10 +2338,17 @@
     const RANK = [/^Earthquakes/, /· active$/, /^Air traffic/, /^Markets · delayed/, /^Waves/, /^Jet stream/, /^Aurora/, /^Space station/, /^Shipping/, /^Ocean currents/, /^Markets · trading/];
     const rank = (k) => { const i = RANK.findIndex((re) => re.test(k)); return i < 0 ? 99 : i; };
     const steps = tourSteps().filter((s) => rank(s.k) < 99).sort((a, b) => rank(a.k) - rank(b.k)).slice(0, SMALL ? 4 : 6);
+    if (AI.brief) { const b = AI.brief, w = new Date(b.at).toISOString().slice(11, 16);
+      steps.length = 0; for (const it of b.items) steps.push({ k: "AI briefing", title: it.title, text: it.text, at: () => [it.lon, it.lat], dist: 2.2 });
+      brief.innerHTML = `<div class="mk">Right now on Earth &middot; written ${w} UTC by Claude, an AI</div><button class="cx" type="button" aria-label="Close">&times;</button>`
+        + (b.lede ? `<p class="bl">${esc(b.lede)}</p>` : "")
+        + `<ol>${steps.map((s, i) => `<li><button type="button" data-i="${i}"><span class="bt">${esc(s.title)}</span><span class="bs">${esc(s.text)}</span></button></li>`).join("")}</ol>`
+        + `<div class="ba"><button type="button" class="bp">&#9654; Play the tour</button><span>Written every hour from the live feeds; tap a line to fly there.</span></div>`; }
+    else {
     if (!steps.length) return;
     brief.innerHTML = `<div class="mk">Right now on Earth &middot; ${new Date().toISOString().slice(11, 16)} UTC</div><button class="cx" type="button" aria-label="Close">&times;</button>`
       + `<ol>${steps.map((s, i) => `<li><button type="button" data-i="${i}"><span class="bk">${esc(s.k)}</span><span class="bt">${esc(s.title)}</span><span class="bs">${esc(s.text)}</span></button></li>`).join("")}</ol>`
-      + `<div class="ba"><button type="button" class="bp">&#9654; Play the briefing</button><span>Written from the live data on the globe, updated as it changes.</span></div>`;
+      + `<div class="ba"><button type="button" class="bp">&#9654; Play the briefing</button><span>Written from the live data on the globe, updated as it changes.</span></div>`; }
     brief.querySelector(".cx").onclick = hideBrief;
     brief.querySelector(".bp").onclick = () => { hideBrief(); startTour(); };
     for (const b of brief.querySelectorAll("li button")) b.onclick = () => { const s = steps[+b.dataset.i], a = s.at(); hideBrief(); if (a) { select(null); flyTo(a[0], a[1] - (SMALL ? 5 : 0), s.dist); cam.idle = -45; } };
@@ -2581,6 +2589,67 @@
     const text = `${ctx.text} The heat figure is fire radiative power, the energy the fire gives off as measured from orbit; a typical grass fire gives a few to a few dozen megawatts, a raging forest fire hundreds.`;
     return { photo: c ? { img: c.img, link: c.link, credit: `A typical ${ctx.savanna ? "grass and savanna fire" : "forest fire"}, not this one. Photo: ${c.by || "Wikimedia Commons"}${c.lic ? ", " + c.lic : ""}`, site: "Wikimedia Commons" } : null,
       wiki: { text, title: "What is going on", url: null }, facts, links: [["See it on NASA's fire map", `https://firms.modaps.eosdis.nasa.gov/map/#d:24hrs;@${lon.toFixed(3)},${lat.toFixed(3)},9.0z`]] };
+  }
+
+  /* ---------- the AI guide: Ask the Globe, "Explain this" on cards, and the hourly AI briefing ----------
+     Claude answers on the server (tools/server/ai_service.py, /api/ai/*); the key never reaches the browser. The globe
+     asks /api/ai/status once and shows none of this while the guide is switched off. A question goes with a short
+     summary of what the globe shows right now (the view, the layers, the nearest things, the highlights), so the answer
+     is about this moment; the answer can move the camera (go) and open a card (open). */
+  const AI = { on: false, brief: null };
+  if (!EMBED) fetch("/api/ai/status", { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((j) => { if (j && j.on) aiOn(); }).catch(() => {});
+  const askBox = document.createElement("section"); askBox.id = "ask"; askBox.className = "glass"; askBox.hidden = true;
+  askBox.innerHTML = `<div class="mk">&#10022; Ask the Globe &middot; AI guide</div><button class="cx" type="button" aria-label="Close">&times;</button>`
+    + `<form class="af"><input type="text" maxlength="300" placeholder="What's happening in Africa? Where is the ISS? Fly me to a volcano&hellip;" aria-label="Ask the globe a question" autocomplete="off"><button type="submit">Ask</button></form>`
+    + `<div class="aa" aria-live="polite"></div><div class="an">Answers by Claude, an AI, from the live data on the globe. It can be wrong.</div>`;
+  $("#dock").appendChild(askBox);
+  function aiOn() {
+    AI.on = true;
+    const b = document.createElement("button"); b.id = "askBtn"; b.type = "button"; b.innerHTML = "&#10022; Ask the globe";
+    b.onclick = () => (askBox.hidden ? openAsk() : (askBox.hidden = true)); $("#acts").insertBefore(b, $("#acts").firstChild);
+    getJson("/data/live/ai-brief.json?_=" + Math.floor(Date.now() / 600000)).then((j) => { if (j && j.items && j.items.length && Date.now() - Date.parse(j.at) < 3 * 3600000) AI.brief = j; }).catch(() => {});
+  }
+  function openAsk() { hideBrief(); stopTour(); closeMe(); askBox.hidden = false; if (narrow()) $("#panel").open = false; setTimeout(() => askBox.querySelector("input").focus(), 50); }
+  askBox.querySelector(".cx").onclick = () => { askBox.hidden = true; };
+  function aiContext() {
+    const [vlon, vlat] = [wrapLon(cam.lon), cam.lat], c = ll(vlon, vlat), layers = {};
+    for (const l of LAYERS) if (l.on && l.el) { const t = l.el.querySelector(".ct"); layers[l.id] = t ? t.textContent : ""; }
+    const near = [], seen = new Set();
+    for (const o of picks) { if (!o.p || o.layer === "routes" && near.length > 20) continue; const d = kmTo(c, o.p); if (d < 2500) near.push([d, o]); }
+    near.sort((a, b) => a[0] - b[0]);
+    const nearOut = []; for (const [d, o] of near) { const k = o.layer + o.title; if (seen.has(k)) continue; seen.add(k); const [lo, la] = lonlat(o.p); nearOut.push({ layer: o.layer, kind: o.kind, title: o.title, sub: o.sub, lon: +lo.toFixed(2), lat: +la.toFixed(2), km: Math.round(d) }); if (nearOut.length >= 20) break; }
+    const hi = PLANET === "earth" ? tourSteps().slice(0, 12).map((s) => { const a = s.at && s.at(); return { kind: s.k, title: s.title, text: s.text, lon: a ? +(+a[0]).toFixed(2) : null, lat: a ? +(+a[1]).toFixed(2) : null }; }) : [];
+    const fires = FIREMK.map((m) => { const [lo, la] = lonlat(m.p); return { title: m.o.title, kind: m.o.kind, sub: m.o.sub, lon: +lo.toFixed(2), lat: +la.toFixed(2) }; });
+    const events = picks.filter((o) => o.layer === "events").slice(0, 15).map((o) => { const [lo, la] = lonlat(o.p); return { kind: o.kind, title: o.title, lon: +lo.toFixed(2), lat: +la.toFixed(2) }; });
+    return { planet: PLANET, view: { lon: +vlon.toFixed(1), lat: +vlat.toFixed(1), distance: +cam.dist.toFixed(2) }, layers_on: layers, selected: sel ? { kind: sel.kind, title: sel.title, sub: sel.sub } : null,
+      highlights: hi, biggest_fire_clusters: fires, nasa_events: events, nearest_to_view_centre: nearOut };
+  }
+  async function aiPost(path, body) {
+    const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || "The guide is resting for a moment. Try again soon."); return j;
+  }
+  askBox.querySelector("form").onsubmit = async (e) => {
+    e.preventDefault(); const inp = askBox.querySelector("input"), q = inp.value.trim(), out = askBox.querySelector(".aa"), btn = askBox.querySelector("form button");
+    if (!q || btn.disabled) return; btn.disabled = true; out.className = "aa wait"; out.textContent = "Looking at the planet…";
+    try {
+      const j = await aiPost("/api/ai/ask", { q, ctx: aiContext() });
+      out.className = "aa"; out.textContent = j.text || "";
+      const hit = j.open && picks.find((o) => o.title && o.title.toLowerCase() === String(j.open).toLowerCase());
+      if (PLANET === "earth" && hit) { goTo(hit); }
+      else if (PLANET === "earth" && j.go) { select(null); flyTo(j.go[0], j.go[1] - (SMALL ? 5 : 0), j.go[2]); cam.idle = -45; }
+    } catch (err) { out.className = "aa err"; out.textContent = err.message; }
+    btn.disabled = false;
+  };
+  // "Explain this": a button on every card; the note is cached on the server, so the same thing twice costs once.
+  function aiExplainBtn(box, o) {
+    if (!AI.on || !o.p) return; const ln = box.querySelector(".ic-ln"); if (!ln) return;
+    const b = document.createElement("button"); b.type = "button"; b.className = "ic-sh ic-ai"; b.innerHTML = "&#10022; Explain this (AI)"; ln.insertBefore(b, ln.firstChild);
+    b.onclick = async () => {
+      b.disabled = true; b.textContent = "Thinking…"; const [lo, la] = lonlat(o.p), facts = [...box.querySelectorAll(".ic-fx div")].map((d) => [d.querySelector("dt").textContent, d.querySelector("dd").textContent]);
+      try { const j = await aiPost("/api/ai/explain", { o: { layer: o.layer, kind: o.kind, title: o.title, sub: o.sub, lon: lo, lat: la, facts } });
+        if (sel !== o) return; const p = document.createElement("p"); p.className = "ic-tx ic-aitx"; p.textContent = j.text; ln.parentNode.insertBefore(p, ln); b.remove(); refit(); }
+      catch (err) { b.disabled = false; b.textContent = err.message; }
+    };
   }
 
   /* ---------- the minimap in the homepage's control panel draws from these (window._wpMini) ----------
