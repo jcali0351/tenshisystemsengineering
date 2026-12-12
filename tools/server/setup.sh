@@ -258,6 +258,8 @@ chmod 644 /etc/gitconfig
 echo "*/5 * * * * root /usr/local/bin/tenshi-deploy" > /etc/cron.d/tenshi-deploy
 # World Pulse: the world aircraft snapshot the globe reads (/data/live/planes.json), every four minutes
 echo "*/4 * * * * tenshi flock -n /tmp/tenshi-planes.lock /usr/bin/python3 /srv/tenshi/app/tools/server/globe_planes.py /srv/tenshi/app/data/live 2>&1 | logger -t tenshi-planes" > /etc/cron.d/tenshi-planes
+# World Pulse: debris, balloons, buoys, radiation, asteroids and (with a FIRMS key) fires, every 20 minutes
+echo "*/20 * * * * tenshi flock -n /tmp/tenshi-extra.lock /usr/bin/python3 /srv/tenshi/app/tools/server/globe_extra.py /srv/tenshi/app/data/live 2>&1 | logger -t tenshi-extra" > /etc/cron.d/tenshi-extra
 
 echo "== 12. Start everything"
 systemctl daemon-reload

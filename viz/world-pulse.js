@@ -121,7 +121,7 @@
 
   // Satellites: each one is carried round its real orbit in the shader (Kepler's equation), then turned with the Earth.
   const P_SAT = program(`in vec4 aEl1; in vec4 aEl2; in float aLag;
-    uniform mat4 uMVP; uniform float uNow, uPx, uGmst; ${VIS}
+    uniform mat4 uMVP; uniform float uNow, uPx, uGmst, uSz; uniform vec4 uTint; ${VIS}
     out vec4 vColor;
     void main(){ float t = uNow - aLag, e = aEl1.y, M = aEl2.y + aEl2.z * t, E = M;
       for (int k = 0; k < 4; k++) E -= (E - e * sin(E) - M) / (1.0 - e * cos(E));
@@ -129,9 +129,9 @@
       float xp = cw * xv - sw * yv, yp = sw * xv + cw * yv, ci = cos(aEl1.z), si = sin(aEl1.z), O = aEl1.w - uGmst;
       vec3 p = vec3(sin(O) * xp + cos(O) * ci * yp, si * yp, cos(O) * xp - sin(O) * ci * yp);
       gl_Position = uMVP * vec4(p, 1.0); float h = aEl1.x - 1.0;
-      vec3 c = mix(vec3(0.25, 1.0, 0.4), vec3(0.55, 1.0, 0.6), aEl2.w);                // every satellite a green dot
+      vec3 c = uTint.w > 0.5 ? uTint.rgb * (0.8 + 0.4 * aEl2.w) : mix(vec3(0.25, 1.0, 0.4), vec3(0.55, 1.0, 0.6), aEl2.w);   // every satellite a green dot (debris: its tint)
       float fade = 1.0 - aLag / 30.0;
-      vColor = vec4(c, (aLag > 0.0 ? 0.4 : 0.95) * fade * mix(0.12, 1.0, smoothstep(-0.05, 0.05, dot(normalize(p), uCam) - 1.0 / length(p)))); gl_PointSize = max(1.0, (aLag > 0.0 ? 0.9 : 1.25) * uPx); }`, DOT_FS);
+      vColor = vec4(c, (aLag > 0.0 ? 0.4 : 0.95) * fade * mix(0.12, 1.0, smoothstep(-0.05, 0.05, dot(normalize(p), uCam) - 1.0 / length(p)))); gl_PointSize = max(1.0, (aLag > 0.0 ? 0.9 : 1.25) * uPx * uSz); }`, DOT_FS);
 
   // The Moon: points on a sphere, lit by the real sun direction; the half turned away from the camera is not drawn.
   const P_MOON = program(`in vec3 aPos; in float aAlb; in float aSeed;
@@ -403,9 +403,15 @@
     { id: "mil", name: "Military bases", color: [0.82, 0.92, 0.42], unit: "" },
     { id: "quakes", name: "Earthquakes (24 h)", color: [1, 0.35, 0.3], unit: "" },
     { id: "events", name: "Wildfires, storms & volcanoes", color: [1, 0.55, 0.15], unit: "" },
+    { id: "fires", name: "Wildfire hotspots (satellite)", color: [1, 0.45, 0.15], unit: "" },
+    { id: "balloons", name: "Weather balloons", color: [0.92, 0.95, 1], unit: "" },
+    { id: "buoys", name: "Ocean buoys", color: [0.35, 0.85, 1], unit: "" },
+    { id: "rad", name: "Radiation (Safecast)", color: [0.55, 1, 0.4], unit: "sensors" },
     { id: "aurora", name: "Aurora", color: [0.4, 1, 0.6], unit: "" },
     { id: "sats", name: "Satellites in orbit", color: [0.3, 1, 0.45], unit: "" },
     { id: "space", name: "Space station", color: [1, 1, 1], unit: "" },
+    { id: "debris", name: "Space debris", color: [0.72, 0.72, 0.8], unit: "pieces" },
+    { id: "neo", name: "Asteroids passing Earth", color: [1, 0.8, 0.5], unit: "" },
     { id: "moon", name: "The Moon", color: [0.92, 0.93, 1], unit: "" },
     { id: "sky", name: "Constellations", color: [0.6, 0.66, 1], unit: "" },
     { id: "rain", name: "Weather: precipitation", color: [0.45, 0.75, 1], unit: "" },
@@ -449,6 +455,12 @@
       quakes: `${sw([1, 0.85, 0.4])} small → ${sw([1, 0.5, 0.2])} → ${sw([1, 0.2, 0.25])} → ${sw([1, 0.3, 0.8])} strong. Rings mark magnitude 2.5 and up.`,
       events: `${sw([1, 0.5, 0.12])} wildfire · ${sw([0.6, 0.95, 1])} severe storm (rings) · ${sw([1, 0.2, 0.2])} volcano · ${sw([0.8, 0.9, 1])} iceberg or sea ice.`,
       aurora: `${sw([0.25, 1, 0.5])} to ${sw([0.85, 0.35, 1])} curtains: the denser, the higher the chance of aurora overhead.`,
+      debris: `${sw([0.72, 0.72, 0.8])} pieces of four great debris clouds (Fengyun-1C, Cosmos 2251, Iridium 33, Cosmos 1408) on their real orbits.`,
+      neo: `${sw([1, 0.8, 0.5])} asteroids passing Earth this week, along their paths. Nearer ones are drawn nearer, on a squeezed scale (one lunar distance is about three Earth-radii out here); the real distance is on each card, and the direction each comes from is illustrative.`,
+      fires: `${sw([1, 0.75, 0.25])} smaller ${sw([1, 0.25, 0.1])} hotter: each point a fire seen by the VIIRS satellites in the last day (NASA FIRMS).`,
+      balloons: `${sw([0.95, 0.97, 1])} weather balloons in the air, drawn six times higher than they really fly so they stand off the surface; ${sw([0.6, 0.7, 0.85])} heard in the last 6 hours.`,
+      buoys: `ocean buoys coloured by water temperature, like the Temperature layer: ${sw([0.3, 0.4, 1])} cold to ${sw([1, 0.25, 0.2])} warm.`,
+      rad: `${sw([0.35, 1, 0.45])} normal background ${sw([1, 0.85, 0.25])} raised ${sw([1, 0.2, 0.25])} high: radiation dose rate at Safecast's fixed sensors.`,
       sats: `${sw([0.3, 1, 0.45])} every satellite in orbit, a green dot moving on its real orbit: low ones race round close in, the geostationary ring hangs still far out.`,
       space: `${sw([1, 1, 1])} the International Space Station, live, with its name tag · ${sw([1, 0.9, 0.6])} where its orbit takes it over the next 90 minutes (one lap) · ${sw([0.75, 0.85, 1])} the last half hour behind it.`,
       moon: `${sw([0.92, 0.93, 1])} the Moon in fine particles: where it stands, how much of it is lit and the face it shows are real, from the Lunar Reconnaissance Orbiter's pictures. It is drawn about 15 times too big and too close, so that you can see it. The ring on the Earth marks the spot where it is straight overhead.`,
@@ -1811,6 +1823,9 @@
       for (const [key, m] of set.map) if (near(moverPos(m, t), layer)) best = { layer, kind: m.snap ? "Aircraft · a few minutes ago" : kind, title: m.title, sub: m.sub, info: m.info, pos: (t2) => { const x = set.map.get(key); return x ? moverPos(x, t2) : null; } };
     if (L.sats.on && SATS.length && !best) for (const sat of SATS) { const p = satNow(sat.el, t); if (dot(norm(p), EYE) < 1 / Math.hypot(p[0], p[1], p[2])) continue; const sc = project(p), d = (sc[0] - mx) ** 2 + (sc[1] - my) ** 2;
       if (d < bd) { bd = d; best = { layer: "sats", sat: true, el: sat.el, kind: "Satellite · live orbit", title: sat.name, sub: `${Math.round((Math.hypot(p[0], p[1], p[2]) - 1) * 6371).toLocaleString("en-US")} km up`, pos: (t2) => satNow(sat.el, t2) }; } }
+    if (!best) for (const o of SPACE_PICKS) { if (!L[o.layer].on) continue; const p = o.pos(t); if (hiddenByEarth(p)) continue; const sc = project(p); if (!sc) continue; const d = (sc[0] - mx) ** 2 + (sc[1] - my) ** 2; if (d < bd * 1.6) { bd = d; best = o; } }
+    if (L.debris.on && DEBRIS.length && !best) for (const sat of DEBRIS) { const p = satNow(sat.el, t); if (dot(norm(p), EYE) < 1 / Math.hypot(p[0], p[1], p[2])) continue; const sc = project(p), d = (sc[0] - mx) ** 2 + (sc[1] - my) ** 2;
+      if (d < bd) { bd = d; best = { layer: "debris", sat: true, el: sat.el, kind: "Space debris · live orbit", title: sat.name, sub: `${kmUp(p)} km up`, pos: (t2) => satNow(sat.el, t2) }; } }
     if (!best && L.moon.on && moon.p) { const o = moonOnScreen(); if (o && !hiddenByEarth(moon.p.c) && (o.s[0] - mx) ** 2 + (o.s[1] - my) ** 2 < Math.max(rad, o.r) ** 2) best = moonCard(); }
     if (!best && L.sky.on && SKY) for (const s of SKY.named) { const q = projectSky(skyDir(s[0], s[1])); if (!q) continue; const d = (q[0] - mx) ** 2 + (q[1] - my) ** 2;
       if (d < bd) { bd = d; best = { layer: "sky", sky: [s[0], s[1]], kind: "Star" + (conName(s[4]) ? " · in " + conName(s[4]) : ""), title: s[3], sub: `magnitude ${s[2].toFixed(1)}${s[2] < 1.5 ? ", one of the brightest in the sky" : ""}` }; } }
@@ -1930,12 +1945,13 @@
       return { photo: w && w.img ? { img: w.img, link: w.url, credit: `A typical ${what.toLowerCase()}, not this very ship`, site: "Wikipedia" } : null, wiki: w, facts, links };
     }
     if (o.layer === "space") { const w = await wiki("International Space Station"); return w && { photo: w.img ? { img: w.img, link: w.url, credit: "The International Space Station", site: "Wikipedia" } : null, wiki: w, facts, links }; }
-    if (o.layer === "sats" && o.el) {
+    if ((o.layer === "sats" || o.layer === "debris") && o.el) {
       const page = satPage(o.title);
       if (page === "Starlink") { const t = await typical("starlink", false); return { photo: t.photo, wiki: t.wiki, facts: orbitFacts(o.el), links }; }
       const w = await wiki(page), pic = realPic(w), t = pic ? null : await typical("sat");
       return { photo: pic ? { img: pic, link: w.url, credit: page === "Satellite" ? "A typical satellite, not this one" : RES(w.title), site: "Wikipedia" } : t.photo, wiki: w || (t && t.wiki), facts: orbitFacts(o.el), links };
     }
+    if (o.layer === "neo") { const w = await wiki("Near-Earth object"); return { photo: realPic(w) ? { img: w.img, link: w.url, credit: "A near-Earth asteroid, not this one", site: "Wikipedia" } : null, wiki: w, facts: [], links: [["NASA's close-approach list", "https://cneos.jpl.nasa.gov/ca/"]] }; }
     if (o.layer === "rail") { const w = await wiki("Rail transport in Finland"); return w && { photo: w.img ? { img: w.img, link: w.url, credit: "Rail in Finland", site: "Wikipedia" } : null, wiki: w, facts, links }; }
     // data centres: who runs it, and a typical data centre (their own pages show logos, not buildings)
     if (o.layer === "net") {
@@ -2011,7 +2027,7 @@
     if (!sel) { tip.style.display = "none"; tip.classList.remove("card"); selEl.style.display = "none"; if (REL) REL.for = null; return; }
     if (card && narrow()) { $("#panel").open = false; $("#board").hidden = true; }
     showTip(sel, mx, my, card); if (brief && !brief.hidden) hideBrief();
-    if (PLANET === "earth" && ["planes", "ships", "space", "sats", "rail", "routes", "power", "mil", "net", "sky", "quakes", "events"].includes(sel.layer)) enrich(sel);
+    if (PLANET === "earth" && ["planes", "ships", "space", "sats", "debris", "neo", "rail", "routes", "power", "mil", "net", "sky", "quakes", "events"].includes(sel.layer)) enrich(sel);
     else showRelated(sel, { lines: [] });
   }
   function tap(mx, my, type) { const touch = type !== "mouse"; if (touch && doubleTap(mx, my)) return; select(pickAt(mx, my, touch ? 30 : 16), mx, my, touch || SMALL); }
@@ -2407,6 +2423,75 @@
     out.layers = LAYERS.filter((l) => l.on).length; out.layersAll = LAYERS.length;
     return out;
   };
+
+  /* ---------- more live layers, fetched on the server (tools/server/globe_extra.py -> /data/live/) ----------
+     Space debris (CelesTrak: the Fengyun-1C, Cosmos 2251, Iridium 33 and Cosmos 1408 clouds) moving on its orbits in
+     grey; wildfire hotspots (NASA FIRMS, once its key is on the server) flickering; weather balloons (SondeHub) lifted
+     to their height; ocean buoys (NOAA NDBC) coloured by water temperature; radiation sensors (Safecast) coloured by
+     dose; and asteroids passing Earth (NASA JPL): real miss distances, times and speeds, the direction illustrative.
+     Each point can be clicked; space objects through SPACE_PICKS (they hang off the surface). */
+  const DEBRIS = [], SPACE_PICKS = []; let EXTRA = null, NEOS = [];
+  const kmUp = (p) => Math.round((Math.hypot(p[0], p[1], p[2]) - 1) * 6371).toLocaleString("en-US");
+  function loadDebris() {
+    getJson("/data/live/debris.json?_=" + Math.floor(Date.now() / 3600000)).then((j) => {
+      const a = []; DEBRIS.length = 0;
+      for (const [name, rev, e, inc, raan, argp, M, epoch] of j.sats) {
+        const age = T0 - epoch / 1000; if (age > 30 * 86400 || e > 0.8 || !(rev > 0)) continue;
+        const n = rev * 2 * Math.PI / 86400, sma = Math.cbrt(398600.4418 / (n * n)) / 6371, i = inc * DEG, k = 1.5 * 1.08263e-3 / (sma * (1 - e * e)) ** 2 * n;
+        const el = [sma, e, i, raan * DEG - k * Math.cos(i) * age, argp * DEG + k * (2.5 * Math.cos(i) ** 2 - 0.5) * age, (M * DEG + n * age) % (2 * Math.PI), n, rnd()];
+        DEBRIS.push({ el, name }); a.push(el[0], el[1], el[2], el[3], el[4], el[5], el[6], el[7], 0);
+      }
+      M.debris = mesh(P_SAT, [["aEl1", 4], ["aEl2", 4], ["aLag", 1]], a, gl.POINTS);
+      L.debris.count(DEBRIS.length); L.debris.status("live", "pieces of four great debris clouds on their real orbits · CelesTrak");
+    }).catch(() => L.debris.status("off", "waiting for the server's first debris download"));
+  }
+  const RADC = (u) => u < 0.1 ? [0.35, 1, 0.45] : u < 0.2 ? [0.75, 1, 0.3] : u < 0.4 ? [1, 0.85, 0.25] : u < 1 ? [1, 0.5, 0.2] : [1, 0.2, 0.25];
+  const neoSize = (H) => { if (H == null) return ""; const km = 1329 / Math.sqrt(0.14) * Math.pow(10, -H / 5), m = km * 1000; return m < 1000 ? `about ${Math.round(m / 5) * 5} m wide` : `about ${(km).toFixed(1)} km wide`; };
+  function neoDir(name) { let h = 0; for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0; const a = (h % 3600) / 3600 * 6.2832, b = ((h >> 12) % 1000) / 1000 * 1.2 - 0.6; return [norm([Math.cos(a) * Math.cos(b), Math.sin(b), Math.sin(a) * Math.cos(b)]), norm([-Math.sin(a), 0.3, Math.cos(a)])]; }
+  // lunar distances -> drawing units, squeezed so even the far ones stay in view (0.1 lunar distances: 1.9 Earth-radii out; 1: 3; 5: 5; 19: 8.4)
+  const ldR = (ld) => 1.4 + 1.6 * Math.sqrt(Math.max(ld, 0.01));
+  function neoPos(o, ms) { const ld = o.au * 389.17, h = (ms - o.t) / 1000 * o.v / 384400, rr = ldR(Math.hypot(ld, h)), dir = norm([o.d[0] * ld + o.u[0] * h, o.d[1] * ld + o.u[1] * h, o.d[2] * ld + o.u[2] * h]); return [dir[0] * rr, dir[1] * rr, dir[2] * rr]; }
+  function loadExtra() {
+    getJson("/data/live/extra.json?_=" + Math.floor(Date.now() / 600000)).then((j) => {
+      EXTRA = j; dropPicks("extra");
+      // wildfire hotspots
+      if (j.fires && j.fires.length) { const a = []; for (const [lon, lat, frp] of j.fires) { const p = ll(lon, lat), q = Math.min(1, Math.log10(1 + frp) / 3), c = mix3([1, 0.75, 0.25], [1, 0.25, 0.1], q); a.push(p[0], p[1], p[2], c[0], c[1], c[2], 0.55 + q * 0.45, 1.0 + q * 2.2, rnd()); }
+        dyn("fires").set(a); L.fires.count(j.fires.length); L.fires.status("live", "fire hotspots seen from space in the last 24 h · NASA FIRMS (VIIRS)"); }
+      else L.fires.status("off", j.status && j.status.fires === "no key" ? "switches on once a free NASA FIRMS key is added to the server" : "no hotspots in the latest download");
+      // weather balloons, lifted to their height (drawn six times higher than true so they read)
+      { const a = [], ln = [], now0 = Date.now(); let n = 0;
+        for (const [lon, lat, alt, climb, type, serial, seen] of j.balloons || []) { const age = (now0 - seen) / 60000; if (age > 360) continue; n++;
+          const up = Math.max(0, alt) / 6371 * 6, p = ll(lon, lat, 1 + up), g = ll(lon, lat), live = age < 30, c = live ? [0.95, 0.97, 1] : [0.6, 0.7, 0.85];
+          a.push(p[0], p[1], p[2], c[0], c[1], c[2], live ? 1 : 0.55, live ? 2.6 : 1.8, rnd()); ln.push(...g, 0.7, 0.85, 1, 0.12, 0, ...p, 0.9, 0.95, 1, 0.5, 1);
+          picks.push({ p: g, layer: "balloons", live: "extra", kind: "Weather balloon · " + (type || "radiosonde"), title: serial || "Radiosonde", sub: `${(alt / 1000).toFixed(1)} km up · ${climb > 0.5 ? `climbing ${climb} m/s` : climb < -0.5 ? `falling ${-climb} m/s, after bursting` : "drifting"} · last heard ${Math.round(age)} min ago · SondeHub` }); }
+        dyn("balloons").set(a); if (M.balloonLines) M.balloonLines.set(ln); else M.balloonLines = mesh(P_LINE, LINE, ln, gl.LINES, true);
+        L.balloons.count(n); L.balloons.status("live", "radiosondes in the air or heard in the last 6 hours · SondeHub"); }
+      // ocean buoys, coloured by water temperature
+      { const a = []; for (const [lon, lat, st, wv, wt, ws, dp] of j.buoys || []) { const p = ll(lon, lat), c = wt != null ? tcol(wt) : [0.4, 0.85, 1];
+          a.push(p[0], p[1], p[2], c[0], c[1], c[2], 0.95, 2.6, rnd());
+          picks.push({ p, layer: "buoys", live: "extra", kind: "Ocean buoy · NOAA NDBC", title: "Station " + st, sub: [wv != null ? `waves ${wv} m${dp ? ` every ${dp} s` : ""}` : "", wt != null ? `water ${wt}°C` : "", ws != null ? `wind ${Math.round(ws * 3.6)} km/h` : ""].filter(Boolean).join(" · ") }); }
+        dyn("buoys").set(a); L.buoys.count((j.buoys || []).length); L.buoys.status("live", "the latest reading from each buoy, coloured by water temperature · NOAA"); }
+      // radiation sensors
+      { const a = []; for (const [lon, lat, u, place, cc] of j.radiation || []) { const p = ll(lon, lat), c = RADC(u); a.push(p[0], p[1], p[2], c[0], c[1], c[2], 1, 2.8, rnd());
+          picks.push({ p, layer: "rad", live: "extra", kind: "Radiation · Safecast sensor", title: [place, cc].filter(Boolean).join(", ") || "Safecast sensor", sub: `${u.toFixed(2)} µSv/h${u < 0.25 ? ", within normal background (about 0.05 to 0.25)" : u < 1 ? ", above usual background" : ", well above background"}` }); }
+        dyn("rad").set(a); L.rad.count((j.radiation || []).length); L.rad.status("live", "fixed sensors read in the last 30 days, coloured by dose · Safecast (CC0)"); }
+      // asteroids passing Earth
+      { NEOS = (j.asteroids || []).filter((r) => Math.abs(Date.now() - r[1]) < 7 * 864e5).map(([name, t, au, v, H]) => { const [d, u0] = neoDir(name), u = norm([u0[0] - d[0] * dot(u0, d), u0[1] - d[1] * dot(u0, d), u0[2] - d[2] * dot(u0, d)]); return { name, t, au, v, H, d, u }; });
+        const ln = []; for (const o of NEOS) { let prev = null, dd = 0; for (let k = -40; k <= 40; k++) { const p = neoPos(o, o.t + k * 3 * 3600000); if (prev) { ln.push(...prev, 1, 0.8, 0.5, 0.32, dd); dd += 0.05; ln.push(...p, 1, 0.8, 0.5, 0.32, dd); } prev = p; } }
+        if (M.neoLines) M.neoLines.set(ln); else M.neoLines = mesh(P_LINE, LINE, ln, gl.LINES, true);
+        SPACE_PICKS.length = 0; for (const o of NEOS) SPACE_PICKS.push({ layer: "neo", sat: true, kind: "Asteroid · passing Earth", title: o.name, get sub() { const ld = o.au * 389.17, past = Date.now() > o.t; return `${past ? "passed" : "passes"} ${ld.toFixed(1)} lunar distances away (${(o.au * 149.6).toFixed(1)} million km) on ${new Date(o.t).toUTCString().slice(5, 22)} UTC · ${o.v.toFixed(1)} km/s${o.H != null ? " · " + neoSize(o.H) : ""} · NASA JPL; its direction here is illustrative`; }, pos: () => neoPos(o, Date.now()) });
+        L.neo.count(NEOS.length); L.neo.status("live", "close approaches this week: real distances, times and speeds, direction illustrative · NASA JPL"); }
+    }).catch(() => { for (const id of ["fires", "balloons", "buoys", "rad", "neo"]) L[id].status("off", "waiting for the server's first download"); });
+  }
+  function drawMore(t, live) {
+    if (L.debris.on && M.debris) { const u = use(P_SAT, t), rt = live ? Date.now() : replayTime(); if (!live) gl.uniform1f(u.uNow, t + (rt - Date.now()) / 1000); gl.uniform1f(u.uGmst, gmst(rt)); gl.uniform4f(u.uTint, 0.9, 0.9, 0.98, 1); gl.uniform1f(u.uSz, 1.9); gl.bindVertexArray(M.debris.vao); gl.drawArrays(gl.POINTS, 0, M.debris.count); }
+    if (!live) return;
+    if (L.fires.on && M.fires) drawPoints(M.fires, t, { lift: 0.0015, twinkle: 0.9 });
+    if (L.balloons.on && M.balloons) { drawLines(M.balloonLines, t, { lift: 0 }); drawPoints(M.balloons, t, { twinkle: 0.2 }); }
+    if (L.buoys.on && M.buoys) drawPoints(M.buoys, t, { lift: 0.0015, twinkle: 0.35, wave: 0 });
+    if (L.rad.on && M.rad) drawPoints(M.rad, t, { lift: 0.002, twinkle: 0.5 });
+    if (L.neo.on && NEOS.length) { drawLines(M.neoLines, t, { lift: 0, pulse: 0.8, freq: 3, speed: 0.2, hot: [1, 0.95, 0.8] }); const a = [], now0 = Date.now(); for (const o of NEOS) { const p = neoPos(o, now0); a.push(p[0], p[1], p[2], 1, 0.88, 0.6, 1, 4.6, 0.5); } dyn("neos").set(a); drawPoints(M.neos, t, { twinkle: 0.1 }); }
+  }
 
   /* ---------- the minimap in the homepage's control panel draws from these (window._wpMini) ----------
      The land mask and population once; the live things (aircraft sample, quakes, storms, the ISS and its next lap, the
@@ -2831,7 +2916,8 @@
     if (!live && L.planes.on) drawHistory(t);                        // the day's recorded air traffic, during the replay
     if (REL.m && REL.m.count && REL.for && REL.for === sel) drawLines(REL.m, t, { lift: 0.003, pulse: 1.6, freq: 2.2, speed: 0.9, hot: [1, 1, 1] });
     if (L.aurora.on && live) drawPoints(M.aurora, t, { twinkle: 0.95 });
-    if (L.sats.on && M.sats) { const u = use(P_SAT, t), rt = live ? Date.now() : replayTime(); if (!live) gl.uniform1f(u.uNow, t + (rt - Date.now()) / 1000); gl.uniform1f(u.uGmst, gmst(rt)); gl.bindVertexArray(M.sats.vao); gl.drawArrays(gl.POINTS, 0, M.sats.count); }
+    drawMore(t, live);
+    if (L.sats.on && M.sats) { const u = use(P_SAT, t), rt = live ? Date.now() : replayTime(); if (!live) gl.uniform1f(u.uNow, t + (rt - Date.now()) / 1000); gl.uniform1f(u.uGmst, gmst(rt)); gl.uniform4f(u.uTint, 0, 0, 0, 0); gl.uniform1f(u.uSz, 1); gl.bindVertexArray(M.sats.vao); gl.drawArrays(gl.POINTS, 0, M.sats.count); }
     if (L.space.on && live) {
       if (t - issPathAt > 5 && SATS.length) { issPathAt = t; buildIssPath(); }
       drawLines(M.issPath, t, { lift: 0, pulse: 1.2, freq: 1.2, speed: 0.25, hot: [1, 1, 1] });   // pulses run the way the station flies
@@ -2891,6 +2977,7 @@
   if (allBtn) allBtn.onclick = () => setAllLayers(true);
   if (clrBtn) clrBtn.onclick = () => setAllLayers(false);
 
+  setTimeout(loadDebris, 3000); setTimeout(loadExtra, 2600); setInterval(loadExtra, 600000); setInterval(loadDebris, 6 * 3600000);
   setTimeout(pollPlanes, 1200); setTimeout(pollSnapshot, 600); setTimeout(pollShips, 2500); setTimeout(pollTrains, 3500); setTimeout(pollRoads, 4500); setTimeout(pollRain, 800); setTimeout(pollQuakes, 1500); setTimeout(pollEvents, 2000); setTimeout(pollAurora, 3000); setTimeout(pollIss, 1000); setTimeout(pollClouds, 1800); loadSats();
   tick();
 })();

@@ -69,6 +69,14 @@ every 20 minutes for the last day) for the globe's Replay. The folder is in `.gi
 it alone. Its output goes to the system log: `journalctl -t tenshi-planes -n 20`. The GitHub Actions copy
 (`.github/workflows/globe-live.yml`) is only the fallback now.
 
+## World Pulse extra layers
+
+`/etc/cron.d/tenshi-extra` runs `tools/server/globe_extra.py` every 20 minutes as `tenshi`: space debris (CelesTrak,
+refreshed every 6 hours), weather balloons (SondeHub), ocean buoys (NOAA NDBC), radiation sensors (Safecast), asteroid
+close approaches (NASA JPL) and, once a key exists, wildfire hotspots (NASA FIRMS) into `data/live/debris.json` and
+`data/live/extra.json`. For the fires, get a free map key at https://firms.modaps.eosdis.nasa.gov/api/map_key/ and put it
+(only the key) in `/etc/tenshi/firms.key`, readable by `tenshi`. Log: `journalctl -t tenshi-extra -n 20`.
+
 ## Changing the web server config (Caddy)
 
 The config is `tools/server/Caddyfile.template` (setup.sh writes it on a new server). To apply a change to the
