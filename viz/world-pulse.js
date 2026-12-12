@@ -457,7 +457,7 @@
       aurora: `${sw([0.25, 1, 0.5])} to ${sw([0.85, 0.35, 1])} curtains: the denser, the higher the chance of aurora overhead.`,
       debris: `${sw([0.72, 0.72, 0.8])} pieces of four great debris clouds (Fengyun-1C, Cosmos 2251, Iridium 33, Cosmos 1408) on their real orbits.`,
       neo: `${sw([1, 0.8, 0.5])} asteroids passing Earth this week, along their paths. Nearer ones are drawn nearer, on a squeezed scale (one lunar distance is about three Earth-radii out here); the real distance is on each card, and the direction each comes from is illustrative.`,
-      fires: `${sw([1, 0.75, 0.25])} smaller ${sw([1, 0.25, 0.1])} hotter: each point a fire seen by the VIIRS satellites in the last day (NASA FIRMS).`,
+      fires: `${sw([1, 0.75, 0.25])} smaller ${sw([1, 0.25, 0.1])} hotter: each point a fire seen by the VIIRS satellites today or yesterday (NASA FIRMS).`,
       balloons: `${sw([0.95, 0.97, 1])} weather balloons in the air, drawn six times higher than they really fly so they stand off the surface; ${sw([0.6, 0.7, 0.85])} heard in the last 6 hours.`,
       buoys: `ocean buoys coloured by water temperature, like the Temperature layer: ${sw([0.3, 0.4, 1])} cold to ${sw([1, 0.25, 0.2])} warm.`,
       rad: `${sw([0.35, 1, 0.45])} normal background ${sw([1, 0.85, 0.25])} raised ${sw([1, 0.2, 0.25])} high: radiation dose rate at Safecast's fixed sensors.`,
@@ -2456,7 +2456,7 @@
       EXTRA = j; dropPicks("extra");
       // wildfire hotspots
       if (j.fires && j.fires.length) { const a = []; for (const [lon, lat, frp] of j.fires) { const p = ll(lon, lat), q = Math.min(1, Math.log10(1 + frp) / 3), c = mix3([1, 0.75, 0.25], [1, 0.25, 0.1], q); a.push(p[0], p[1], p[2], c[0], c[1], c[2], 0.55 + q * 0.45, 1.0 + q * 2.2, rnd()); }
-        dyn("fires").set(a); L.fires.count(j.fires.length); L.fires.status("live", "fire hotspots seen from space in the last 24 h · NASA FIRMS (VIIRS)"); }
+        dyn("fires").set(a); L.fires.count(j.fires.length); L.fires.status("live", "fire hotspots seen from space today and yesterday · NASA FIRMS (VIIRS)"); }
       else L.fires.status("off", j.status && j.status.fires === "no key" ? "switches on once a free NASA FIRMS key is added to the server" : "no hotspots in the latest download");
       // weather balloons, lifted to their height (drawn six times higher than true so they read)
       { const a = [], ln = [], now0 = Date.now(); let n = 0;
