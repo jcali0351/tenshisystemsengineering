@@ -180,6 +180,7 @@ echo "== 8c. World Pulse AI guide (tools/server/ai_service.py): /api/ai/* on the
 # The key goes in /etc/tenshi/anthropic.key (root:tenshi 640), put there by the owner; without it the guide stays off.
 [ -x /srv/tenshi/ai-venv/bin/python ] || python3 -m venv /srv/tenshi/ai-venv
 /srv/tenshi/ai-venv/bin/pip install -q --upgrade anthropic
+install -d -o tenshi -g tenshi -m 750 /srv/tenshi/data/ai    # spend.json: the dollar ledger behind the day and month caps
 cat > /etc/systemd/system/tenshi-ai.service <<EOF
 [Unit]
 Description=World Pulse AI guide (Claude)

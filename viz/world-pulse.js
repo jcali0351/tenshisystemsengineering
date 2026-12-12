@@ -2607,8 +2607,30 @@
     AI.on = true;
     const b = document.createElement("button"); b.id = "askBtn"; b.type = "button"; b.innerHTML = "&#10022; Ask the globe";
     b.onclick = () => (askBox.hidden ? openAsk() : (askBox.hidden = true)); $("#acts").insertBefore(b, $("#acts").firstChild);
-    getJson("/data/live/ai-brief.json?_=" + Math.floor(Date.now() / 600000)).then((j) => { if (j && j.items && j.items.length && Date.now() - Date.parse(j.at) < 3 * 3600000) AI.brief = j; }).catch(() => {});
+    loadBrief(); setInterval(loadBrief, 15 * 60000);
   }
+  function loadBrief() {
+    getJson("/data/live/ai-brief.json?_=" + Math.floor(Date.now() / 600000)).then((j) => { if (j && j.items && j.items.length && Date.now() - Date.parse(j.at) < 3 * 3600000) { AI.brief = j; startTicker(j); } }).catch(() => {});
+  }
+  /* The ticker: one AI headline at a time along the bottom, with the planet's mood this hour (a word and a coloured
+     dot from calm teal to fierce red). Click a headline to fly there. window._wpMood lets other parts (the music)
+     follow the mood. */
+  const tkr = document.createElement("button"); tkr.id = "tick"; tkr.type = "button"; tkr.className = "glass"; tkr.hidden = true;
+  tkr.innerHTML = `<span class="md"><i></i><b></b></span><span class="tt"></span>`;
+  $("#dock").appendChild(tkr);
+  let tickI = 0, tickT = 0;
+  function startTicker(j) {
+    const list = (j.ticker || []).filter((x) => x && x.text);
+    if (j.mood) { const lv = j.mood.level, hue = 170 - lv * 1.7; tkr.querySelector(".md i").style.background = `hsl(${hue},90%,58%)`; tkr.querySelector(".md i").style.boxShadow = `0 0 8px hsl(${hue},90%,58%)`; tkr.querySelector(".md b").textContent = j.mood.word || ""; tkr.querySelector(".md").title = `Planet mood this hour: ${j.mood.word} (${lv}/100). ${j.mood.why || ""}`; window._wpMood = j.mood; }
+    tkr.querySelector(".md").hidden = !j.mood;
+    if (!list.length && !j.mood) return;
+    clearInterval(tickT); tickI = 0;
+    const show = () => { const it = list[tickI++ % Math.max(1, list.length)], tt = tkr.querySelector(".tt");
+      tt.classList.remove("in"); setTimeout(() => { tt.textContent = it ? it.text : (j.mood && j.mood.why) || ""; tkr._it = it; tt.classList.add("in"); }, 350); };
+    show(); if (list.length > 1) tickT = setInterval(show, 9000);
+    tkr.hidden = EMBED;
+  }
+  tkr.onclick = () => { const it = tkr._it; if (it && PLANET === "earth") { select(null); stopTour(); flyTo(it.lon, it.lat - (SMALL ? 5 : 0), 1.9); cam.idle = -45; } };
   function openAsk() { hideBrief(); stopTour(); closeMe(); askBox.hidden = false; if (narrow()) $("#panel").open = false; setTimeout(() => askBox.querySelector("input").focus(), 50); }
   askBox.querySelector(".cx").onclick = () => { askBox.hidden = true; };
   function aiContext() {
@@ -2634,12 +2656,22 @@
     try {
       const j = await aiPost("/api/ai/ask", { q, ctx: aiContext() });
       out.className = "aa"; out.textContent = j.text || "";
+      aiLayers(j);
       const hit = j.open && picks.find((o) => o.title && o.title.toLowerCase() === String(j.open).toLowerCase());
       if (PLANET === "earth" && hit) { goTo(hit); }
       else if (PLANET === "earth" && j.go) { select(null); flyTo(j.go[0], j.go[1] - (SMALL ? 5 : 0), j.go[2]); cam.idle = -45; }
     } catch (err) { out.className = "aa err"; out.textContent = err.message; }
     btn.disabled = false;
   };
+  // The guide's layer and replay commands: show, hide, only, and replay from N hours ago (or off).
+  function aiLayers(j) {
+    const set = (id, v) => { const l = L[id]; if (l && l.on !== v) { l.on = v; l.el.setAttribute("aria-pressed", v); } };
+    if (j.only) { const keep = new Set([...j.only, "paint", "sky", "moon"]); for (const l of LAYERS) set(l.id, keep.has(l.id)); }
+    for (const id of j.show || []) set(id, true);
+    for (const id of j.hide || []) set(id, false);
+    if (j.replay === "off") stopReplay();
+    else if (typeof j.replay === "number" && PLANET === "earth") { if (!replay.on) startReplay(); replay.f = Math.max(0, Math.min(1, 1 - j.replay / 24)); replay.hold = 0; replay.play = true; $("#rpPlay").textContent = "❚❚"; }
+  }
   // "Explain this": a button on every card; the note is cached on the server, so the same thing twice costs once.
   function aiExplainBtn(box, o) {
     if (!AI.on || !o.p) return; const ln = box.querySelector(".ic-ln"); if (!ln) return;

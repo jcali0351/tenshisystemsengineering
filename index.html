@@ -268,6 +268,19 @@
   .ic-aitx { border-left:2px solid var(--cyan); padding-left:8px; }
   #brief .bl { margin:6px 0 2px; font-size:12.5px; line-height:1.45; color:var(--ink); }
   body.cine #ask { display:none !important; }
+  /* the AI ticker: one headline at a time, with the planet's mood this hour */
+  #tick { display:flex; align-items:center; gap:10px; max-width:min(680px,100%); pointer-events:auto; cursor:pointer; padding:6px 14px 6px 10px; border-radius:99px; background:rgba(8,5,20,.72); color:var(--ink); font:inherit; font-size:12px; text-align:left; }
+  #tick[hidden] { display:none; }
+  #dock:has(> section:not([hidden])) #tick { display:none; }
+  #tick .md { display:flex; align-items:center; gap:6px; flex:none; font-size:10px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; color:var(--mute); padding-right:10px; border-right:1px solid var(--line); }
+  #tick .md[hidden] { display:none; }
+  #tick .md i { width:8px; height:8px; border-radius:50%; background:#5eead4; animation:tpulse 2.4s ease-in-out infinite; }
+  #tick .tt { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; opacity:0; transform:translateY(4px); transition:opacity .35s, transform .35s; }
+  #tick .tt.in { opacity:1; transform:none; }
+  #tick:hover .tt { color:#fff; text-decoration:underline; text-decoration-color:rgba(255,255,255,.3); }
+  @keyframes tpulse { 50% { opacity:.45; } }
+  @media (prefers-reduced-motion: reduce) { #tick .md i { animation:none; } #tick .tt { transition:none; } }
+  @media (max-width:520px) { #tick { font-size:11px; } #tick .md b { display:none; } #tick .md { padding-right:8px; } }
   /* "What if": the hypothetical nuclear scenario */
   #scen { position:relative; width:min(520px,100%); pointer-events:auto; padding:12px 44px 13px 14px; background:rgba(12,4,10,.9); border-color:rgba(255,90,60,.45); }
   #scen[hidden] { display:none; }
@@ -1107,7 +1120,7 @@
 <section id="board" class="glass" hidden aria-label="Markets today"></section>
 <div id="ticker"><div id="tape" class="mono"></div></div>
 <div id="msg"></div>
-<script src="viz/world-pulse.js?v=20261212ai"></script>
+<script src="viz/world-pulse.js?v=20261212tk"></script>
 
 <script>
 (function () {
