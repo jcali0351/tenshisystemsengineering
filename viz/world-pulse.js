@@ -2469,10 +2469,10 @@
         buildFireMarks(j.fires); FIRE_A = a; FIRE_T = j.fires.map(fireTime);
         dyn("fires").set(a); L.fires.count(j.fires.length); L.fires.status("live", "fire hotspots seen from space today and yesterday · NASA FIRMS (VIIRS on NOAA-21), the brightest 15,000"); }
       else L.fires.status("off", j.status && j.status.fires === "no key" ? "switches on once a free NASA FIRMS key is added to the server" : "no hotspots in the latest download");
-      // weather balloons, lifted to their height (drawn six times higher than true so they read)
+      // weather balloons, lifted to their height (drawn six times higher than true so they read; alt is in metres)
       { const a = [], ln = [], now0 = Date.now(); let n = 0;
         for (const [lon, lat, alt, climb, type, serial, seen] of j.balloons || []) { const age = (now0 - seen) / 60000; if (age > 360) continue; n++;
-          const up = Math.max(0, alt) / 6371 * 6, p = ll(lon, lat, 1 + up), g = ll(lon, lat), live = age < 30, c = live ? [0.95, 0.97, 1] : [0.6, 0.7, 0.85];
+          const up = Math.max(0, alt) / 1000 / 6371 * 6, p = ll(lon, lat, 1 + up), g = ll(lon, lat), live = age < 30, c = live ? [0.95, 0.97, 1] : [0.6, 0.7, 0.85];
           a.push(p[0], p[1], p[2], c[0], c[1], c[2], live ? 1 : 0.55, live ? 2.6 : 1.8, rnd()); ln.push(...g, 0.7, 0.85, 1, 0.12, 0, ...p, 0.9, 0.95, 1, 0.5, 1);
           picks.push({ p: g, layer: "balloons", live: "extra", kind: "Weather balloon · " + (type || "radiosonde"), title: serial || "Radiosonde", sub: `${(alt / 1000).toFixed(1)} km up · ${climb > 0.5 ? `climbing ${climb} m/s` : climb < -0.5 ? `falling ${-climb} m/s, after bursting` : "drifting"} · last heard ${Math.round(age)} min ago · SondeHub` }); }
         dyn("balloons").set(a); if (M.balloonLines) M.balloonLines.set(ln); else M.balloonLines = mesh(P_LINE, LINE, ln, gl.LINES, true);
