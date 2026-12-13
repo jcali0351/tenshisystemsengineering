@@ -371,8 +371,9 @@
   const facing = (p) => dot(norm(p), EYE) > 1.02;
 
   const drag = { on: false, x: 0, y: 0, moved: 0, pts: new Map(), pinch: 0 };
-  if (!EMBED) {
-    canvas.addEventListener("pointerdown", (e) => { canvas.setPointerCapture(e.pointerId); drag.pts.set(e.pointerId, [e.clientX, e.clientY]); drag.on = true; drag.x = e.clientX; drag.y = e.clientY; drag.moved = 0; drag.pinch = 0; cam.idle = 0; cam.vLon = cam.vLat = 0; canvas.classList.add("drag"); hideHint(); stopTour(); });
+  let engaged = !EMBED;                                              // embedded (?dc), the wheel scrolls the host page until the globe is touched
+  if (!EMBED || DCMODE) {
+    canvas.addEventListener("pointerdown", (e) => { engaged = true; canvas.setPointerCapture(e.pointerId); drag.pts.set(e.pointerId, [e.clientX, e.clientY]); drag.on = true; drag.x = e.clientX; drag.y = e.clientY; drag.moved = 0; drag.pinch = 0; cam.idle = 0; cam.vLon = cam.vLat = 0; canvas.classList.add("drag"); hideHint(); stopTour(); });
     canvas.addEventListener("pointermove", (e) => {
       if (!drag.on) { if (e.pointerType === "mouse") hover(e.clientX, e.clientY); return; }
       drag.pts.set(e.pointerId, [e.clientX, e.clientY]); cam.idle = 0;
@@ -384,7 +385,7 @@
     const up = (e) => { drag.pts.delete(e.pointerId); drag.pinch = 0; if (!drag.pts.size) { drag.on = false; canvas.classList.remove("drag"); if (drag.moved < 6) tap(e.clientX, e.clientY, e.pointerType); } else { const [p] = [...drag.pts.values()]; drag.x = p[0]; drag.y = p[1]; } };
     canvas.addEventListener("pointerup", up); canvas.addEventListener("pointercancel", up);
     canvas.addEventListener("pointerleave", () => { if (!drag.on && !sel) tip.style.display = "none"; });
-    canvas.addEventListener("wheel", (e) => { e.preventDefault(); cam.tDist = 1 + (cam.tDist - 1) * Math.exp(e.deltaY * 0.0012); cam.idle = 0; hideHint(); stopTour(); }, { passive: false });
+    canvas.addEventListener("wheel", (e) => { if (!engaged) return; e.preventDefault(); cam.tDist = 1 + (cam.tDist - 1) * Math.exp(e.deltaY * 0.0012); cam.idle = 0; hideHint(); stopTour(); }, { passive: false });
   }
   const hideHint = () => { $("#hint").style.opacity = "0"; };
   if (matchMedia("(pointer: coarse)").matches) $("#hint").textContent = Math.min(innerWidth, innerHeight) < 600 ? "Drag to spin · pinch to zoom" : "Drag to spin · pinch to zoom · tap a point for details";

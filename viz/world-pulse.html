@@ -341,6 +341,7 @@
   body.embed #cta { display:block; }
   body.dcmode #ticker, body.dcmode #board, body.dcmode #tick, body.dcmode #brand, body.dcmode #cta { display:none !important; }   /* the Only Data Centers globe: its page has the title and buttons */   /* the Only Data Centers globe: no market tape */
   body.embed #gl { cursor:default; }
+  body.dcmode #gl { cursor:grab; } body.dcmode #gl.drag { cursor:grabbing; }
   @media (max-width:760px) {
     #brand { padding:8px 11px; } #brand h1 { font-size:15px; } #brand p { display:none; }
     #panel { top:auto; bottom:44px; right:10px; left:10px; width:auto; max-height:56vh; }
@@ -452,6 +453,6 @@
 <section id="board" class="glass" hidden aria-label="Markets today"></section>
 <div id="ticker"><div id="tape" class="mono"></div></div>
 <div id="msg"></div>
-<script src="world-pulse.js?v=20261213dc"></script>
+<script src="world-pulse.js?v=20261213dd"></script>
 </body>
 </html>
