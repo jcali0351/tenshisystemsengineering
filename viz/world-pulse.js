@@ -14,6 +14,8 @@
   const $ = (s) => document.querySelector(s);
   const EMBED = /[?&]embed/.test(location.search), QS = new URLSearchParams(location.search);
   if (EMBED) { document.body.classList.add("embed"); $("#panel").open = false; }
+  const DCMODE = QS.has("dc");                                       // ?dc: the data centre globe for onlydatacenters.tenshisystems.com
+  if (DCMODE) document.body.classList.add("dcmode");
   const SMALL = Math.min(innerWidth, innerHeight) < 620;
   if (SMALL) $("#panel").open = false;
   // Fewer particles on phones and on machines with little memory or few cores, so the frame rate holds.
@@ -432,7 +434,7 @@
   const FUEL = [["Solar", [1, 0.85, 0.25]], ["Wind", [0.6, 1, 0.95]], ["Hydro", [0.25, 0.55, 1]], ["Nuclear", [0.6, 1, 0.4]], ["Gas", [1, 0.55, 0.2]], ["Coal", [0.95, 0.3, 0.3]], ["Oil", [0.8, 0.45, 0.25]], ["Biomass", [0.55, 0.85, 0.35]], ["Geothermal", [1, 0.4, 0.7]], ["Other", [0.7, 0.6, 1]]];
   const L = {}, QON = new Set((QS.get("on") || "").split(",")), QOFF = new Set((QS.get("off") || "").split(","));   // ?on=a,b&off=c from a shared link
   for (const l of LAYERS) {
-    const start = QON.has(l.id) ? true : QOFF.has(l.id) ? false : !l.off;
+    const start = QON.has(l.id) ? true : QOFF.has(l.id) ? false : DCMODE ? ["paint", "net"].includes(l.id) : !l.off;
     const b = document.createElement("button"); b.className = "layer"; b.type = "button"; b.style.color = css(l.color); b.setAttribute("aria-pressed", start);
     b.innerHTML = `<span class="sw"></span><span class="nm">${l.name}</span><span class="ct mono">&ndash;</span><span class="st"><span class="dot off"></span><b class="bd"></b><span class="tx">waiting for data</span></span>`;
     b.onclick = () => { l.on = !l.on; b.setAttribute("aria-pressed", l.on); };
@@ -586,6 +588,31 @@
   const LINE = [["aPos", 3], ["aColor", 4], ["aDist", 1]], POINT = [["aPos", 3], ["aColor", 4], ["aSize", 1], ["aSeed", 1]];
   const pts = (rows, color, alpha, size, jitter = 0.4) => { const a = []; for (const r of rows) { const p = ll(r[0], r[1]); a.push(p[0], p[1], p[2], color[0], color[1], color[2], alpha, size * (1 - jitter / 2 + rnd() * jitter), rnd()); } return a; };
 
+  // The data centres: [lon, lat, name, operator, page, MW, AI campus]. Normally OpenStreetMap's from world.json; with ?dc
+  // (the Only Data Centers homepage) its full catalogue, AI campuses larger and violet, each card linking to the site's page.
+  function setDCs(list) {
+    const a = [];
+    for (const d of list) {
+      const p = ll(d[0], d[1]), ai = !!d[6], c = ai ? [0.66, 0.45, 1] : DCMODE ? [0.24, 0.66, 1] : ramp([[1, 0.2, 0.75], [1, 0.4, 0.95], [1, 0.75, 0.95], [0.75, 0.6, 1]], rnd()), sd = rnd();
+      d.sd = sd; a.push(p[0], p[1], p[2], c[0], c[1], c[2], 0.9, ai ? 2.4 + Math.min(3.2, Math.sqrt(d[5] || 100) / 13) : 1.4 + rnd() * 0.7, sd);
+    }
+    M.dcs = mesh(P_DC, POINT, a, gl.POINTS); L.net.count(list.length);
+    for (let i = picks.length - 1; i >= 0; i--) if (picks[i].dc) picks.splice(i, 1);
+    for (const d of list) picks.push({ dc: true, p: ll(d[0], d[1]), layer: "net", seed: d.sd, op: d[3] || "", kind: d[6] ? "AI campus" : "Data centre", title: d[2] || d[3] || "Data centre",
+      sub: d[3] || "OpenStreetMap", odc: d[4] ? ODC_BASE + d[4] : "", mw: d[5] || 0 });
+    const g = new Map(); let top = null;                               // the densest 4-degree cluster of data centres, for the tour
+    for (const d of list) { const k = Math.floor(d[0] / 4) + "," + Math.floor(d[1] / 4), c = g.get(k) || g.set(k, { n: 0, lon: 0, lat: 0 }).get(k); c.n++; c.lon += d[0]; c.lat += d[1]; if (!top || c.n > top.n) top = c; }
+    if (top) S.dc = { n: top.n, lon: top.lon / top.n, lat: top.lat / top.n };
+  }
+  const ODC_BASE = "https://onlydatacenters.tenshisystems.com/", ODC_RAW = "https://raw.githubusercontent.com/jcali0351/onlydatacenters/main/data/site/";
+  let ODC = null;
+  if (DCMODE) Promise.all([fetch(ODC_RAW + "points.json").then((r) => r.json()), fetch(ODC_RAW + "pages.json").then((r) => r.json()).catch(() => ({ site: {} }))]).then(([p, pg]) => {
+    const c = {}; p.cols.forEach((k, i) => (c[k] = i));
+    ODC = p.rows.map((r) => [r[c.lon], r[c.lat], r[c.name], r[c.operator], pg.site[r[c.id]] || "site.html?id=" + encodeURIComponent(r[c.id]), r[c.power_mw] || 0, r[c.flags].includes("a")]);
+    setDCs(ODC);
+    L.net.status("static", `${ODC.length.toLocaleString("en-US")} data centres · Only Data Centers (OpenStreetMap, Epoch AI)`);
+  }).catch(() => {});
+
   let reveal = 0, world = null;
   // (The land and sea dots were removed on 2026-12-11: decoration, not data. The painted Earth shows the planet.)
   function buildWorld(w) {
@@ -599,11 +626,8 @@
       L.roads.status("part", "global rush-hour flow model (local time) + live counters (Finland)");
     }
     if (w.cables) { M.cables = mesh(P_LINE, LINE, lineVerts(w.cables.map((c) => c.p), C.cable, 0.34), gl.LINES); }
-    if (w.dcs) { { const a = []; for (const d of w.dcs) { const p = ll(d[0], d[1]), c = ramp([[1, 0.2, 0.75], [1, 0.4, 0.95], [1, 0.75, 0.95], [0.75, 0.6, 1]], rnd()); const sd = rnd(); d.sd = sd; a.push(p[0], p[1], p[2], c[0], c[1], c[2], 0.9, 1.4 + rnd() * 0.7, sd); } M.dcs = mesh(P_DC, POINT, a, gl.POINTS); } L.net.count(w.dcs.length);
-      for (const d of w.dcs) picks.push({ p: ll(d[0], d[1]), layer: "net", seed: d.sd, op: d[3] || "", kind: "Data centre", title: d[2] || d[3] || "Data centre", sub: d[3] || "OpenStreetMap" }); }
-    if (w.dcs) { const g = new Map(); let top = null;                 // the densest 4-degree cluster of data centres, for the tour
-      for (const d of w.dcs) { const k = Math.floor(d[0] / 4) + "," + Math.floor(d[1] / 4), c = g.get(k) || g.set(k, { n: 0, lon: 0, lat: 0 }).get(k); c.n++; c.lon += d[0]; c.lat += d[1]; if (!top || c.n > top.n) top = c; }
-      if (top) S.dc = { n: top.n, lon: top.lon / top.n, lat: top.lat / top.n }; }
+    if (DCMODE) { if (ODC) setDCs(ODC); }                            // ?dc: Only Data Centers' own catalogue instead (it may still be loading)
+    else if (w.dcs) setDCs(w.dcs);
     if (w.dcs || w.cables) L.net.status("static", `${(w.cables || []).length.toLocaleString("en-US")} cables · OpenStreetMap, weekly`);
     if (w.ports) { M.ports = mesh(P_POINT, POINT, pts(w.ports.map((p) => [p[0] / 100, p[1] / 100]), C.ship, 0.7, 1.5), gl.POINTS); L.ships.count(w.ports.length); L.ships.status("static", "ports: Natural Earth · live ships: connecting");
       for (const p of w.ports) picks.push({ p: ll(p[0] / 100, p[1] / 100), layer: "ships", kind: "Port", title: p[2], sub: "" }); }
@@ -1959,7 +1983,8 @@
     if (o.layer === "net") {
       const op = o.op, OPS = { Google: "Google data centers", Microsoft: "Microsoft Azure", Meta: "Meta Platforms", NTT: "NTT Data", QTS: "QTS Realty Trust", Lumen: "Lumen Technologies", Cogent: "Cogent Communications", Colt: "Colt Technology Services", Vantage: "Vantage Data Centers", STACK: "STACK Infrastructure" };
       const [t, ow] = await Promise.all([typical("dc", undefined, o.title + "|" + o.p.map((v) => v.toFixed(3)).join()), op ? wikiFind([OPS[op], op, op + " Data Centers"], /data cent|cloud|colocation|telecom|internet|network|technolog|computing|hosting|server/i) : null]);
-      if (op) facts.push(["Run by", op]); if (ow) links.push([`About ${RES(ow.title)} on Wikipedia`, ow.url]);
+      if (op) facts.push(["Run by", op]); if (o.mw) facts.push([o.kind === "AI campus" ? "Planned power" : "Power", o.mw >= 1000 ? (o.mw / 1000).toFixed(2) + " GW" : o.mw + " MW"]);
+      if (o.odc) links.unshift(["Its page on Only Data Centers", o.odc]); if (ow) links.push([`About ${RES(ow.title)} on Wikipedia`, ow.url]);
       return { photo: t.photo, wiki: t.wiki, facts, links };
     }
     // places: only a page that reads like the right kind of place counts, so a namesake town never stands in
@@ -1993,7 +2018,7 @@
     if (rel.rows.length) h += `<div class="ic-nb"><div class="ic-nh">${esc(rel.head)}</div>${rel.rows.map((r, i) => r.o ? `<button type="button" class="ic-nr" data-i="${i}"><i style="background:${r.c}"></i>${esc(r.text)}</button>` : `<div class="ic-nr"><i style="background:${r.c}"></i>${esc(r.text)}</div>`).join("")}</div>`;
     if (d.wiki) h += `<p class="ic-tx">${esc(shortText(d.wiki.text))}</p>`;
     const ln = d.links.slice(); if (d.wiki && d.wiki.url) ln.push([`More on Wikipedia: ${RES(d.wiki.title)}`, d.wiki.url]);
-    h += `<div class="ic-ln">${ln.map(([k, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(k)} &rarr;</a>`).join("")}${canFollow(o) ? `<button type="button" class="ic-sh ic-fo">${follow.o && follow.o.title === o.title ? "Stop following" : "&#9678; Follow it"}</button>` : ""}<button type="button" class="ic-sh">Share a link to this &rarr;</button></div>`;
+    h += `<div class="ic-ln">${ln.map(([k, u]) => `<a href="${esc(u)}" target="${EMBED && u.startsWith(ODC_BASE) ? "_top" : "_blank"}" rel="noopener">${esc(k)} &rarr;</a>`).join("")}${canFollow(o) ? `<button type="button" class="ic-sh ic-fo">${follow.o && follow.o.title === o.title ? "Stop following" : "&#9678; Follow it"}</button>` : ""}<button type="button" class="ic-sh">Share a link to this &rarr;</button></div>`;
     box.className = "ic"; box.innerHTML = h;
     for (const b of box.querySelectorAll("button.ic-nr")) b.onclick = () => goTo(rel.rows[+b.dataset.i].o);
     box.querySelector(".ic-sh:not(.ic-fo)").onclick = share;
@@ -2274,6 +2299,7 @@
       return heads.length && km ? ` Within ${km} km: ${heads.join(", ")}.` : ""; } catch (e) { return ""; }
   }
   function tourSteps() {
+    if (DCMODE) return dcTour();
     // o: dist (camera distance), dur (seconds), mark (false, or a function giving the point to ring), link ([text, address])
     const out = [], add = (k, title, text, at, o = {}) => out.push({ k, title, text, at, dist: o.dist || 2.2, dur: o.dur || 8, link: o.link, mark: o.mark === false ? null : o.mark || (() => { const a = at(); return a ? ll(a[0], a[1]) : null; }) });
     { const [sl, sd] = lonlat(SUN), H = Math.acos(Math.max(-1, Math.min(1, -Math.tan(25 * DEG) * Math.tan(sd * DEG)))) / DEG;   // where the sun is rising at 25°N
@@ -2305,10 +2331,23 @@
     add("World Pulse · by Tenshi Systems Engineering", "That's the planet right now", (EMBED ? "Open it full screen to explore." : "Drag, pinch and tap to explore.") + " Tenshi builds live maps like this for your own data.", () => [cam.lon, 20], { dist: 3.9, dur: 11, mark: false, link: ["Talk to us →", "../index.html#ts-contact"] });
     return out;
   }
+  // ?dc: fly between the largest AI campuses (by planned power), with a line about each and a link to its page
+  function dcTour() {
+    const out = [], fmw = (v) => (v >= 1000 ? (v / 1000).toFixed(2) + " GW" : Math.round(v) + " MW");
+    const add = (k, title, text, at, o = {}) => out.push({ k, title, text, at, dist: o.dist || 2.2, dur: o.dur || 8, link: o.link, mark: o.mark === false ? null : () => { const a = at(); return a ? ll(a[0], a[1]) : null; } });
+    if (!ODC) { add("Only Data Centers", "Every data center on Earth", "Loading the catalogue…", () => [cam.lon, 25], { dist: 3.4, mark: false }); return out; }
+    const ai = ODC.filter((d) => d[6] && d[5]).sort((a, b) => b[5] - a[5]);
+    add("Only Data Centers · live globe", `${ODC.length.toLocaleString("en-US")} data centers on Earth`, `Blue points are data centers; violet ones are the ${ai.length} largest AI campuses, sized by power. Drag to spin, tap any point for its page.`,
+      () => [-40, 30], { dist: 3.3, dur: 9, mark: false, link: ["Explore the map →", ODC_BASE + "map.html"] });
+    for (const d of ai.slice(0, 8)) add(`AI campus · ${d[3] || "owner undisclosed"}`, d[2], `${fmw(d[5])} of power when finished: about as much as ${Math.round(d[5] * 1000 / 1.23 / 1000) * 1000 >= 1000 ? (Math.round(d[5] * 1000 / 1.23 / 1000) * 1000).toLocaleString("en-US") : "thousands of"} U.S. homes use on average.`,
+      () => [d[0], d[1]], { dist: 1.7, link: ["Open its page →", ODC_BASE + d[4]] });
+    if (S.dc) add("Where the internet lives", `${S.dc.n.toLocaleString("en-US")} data centers in one cluster`, "The densest knot of data centers on the globe.", () => [S.dc.lon, S.dc.lat], { dist: 1.9, link: ["Data centers by place →", ODC_BASE + "places.html"] });
+    return out;
+  }
   function showStep() {
     const s = tour.steps[tour.i], c = $("#cap"), a = $("#capLink"); tour.t = 0;
     c.querySelector(".ck").textContent = `${s.k} · ${tour.i + 1} / ${tour.steps.length}`; c.querySelector(".ct").textContent = s.title; c.querySelector(".cs").textContent = s.text;
-    if (s.link) { a.hidden = false; a.textContent = s.link[0]; a.href = s.link[1]; } else a.hidden = true;
+    if (s.link) { a.hidden = false; a.textContent = s.link[0]; a.href = s.link[1]; a.target = EMBED && s.link[1].startsWith(ODC_BASE) ? "_top" : ""; } else a.hidden = true;
     c.classList.remove("in"); requestAnimationFrame(() => requestAnimationFrame(() => c.classList.add("in")));
     if (tour.i === tour.steps.length - 1) { const p = s.at(); s.at = () => p; }      // the last stop holds still
   }
@@ -3140,7 +3179,8 @@
   getJson("../data/globe/moon.json").then(buildMoon).catch(() => {});
   setTimeout(() => loadInto(LUNA.tex, "../data/globe/moon-1k.jpg"), 2500);                 // the small Moon map, for the Moon beside the Earth
   if (BODIES[QS.get("planet")] && !EMBED) setPlanet(QS.get("planet"), QS.has("at"));   // a shared view of Mars or the Moon keeps its own camera
-  if (EMBED) setTimeout(startTour, 9000);                           // the embedded preview tours by itself, on a loop
+  if (DCMODE && $("#cta")) { $("#cta").href = ODC_BASE + "map.html"; $("#cta").textContent = "Open the full map \u2192"; }
+  if (EMBED) setTimeout(startTour, DCMODE ? 2500 : 9000);                           // the embedded preview tours by itself, on a loop
   else if (QS.has("tour")) setTimeout(startTour, 7000);              // world-pulse.html?tour starts the tour by itself
   if (/[?&]board/.test(location.search)) { $("#board").hidden = false; $("#panel").open = false; }
   L.planes.status("off", "connecting to live feed"); L.rain.status("off", "loading the latest satellite image");

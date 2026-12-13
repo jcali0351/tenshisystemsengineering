@@ -56,6 +56,14 @@ __DOMAIN__ {
 	# zstd and gzip (this Caddy build has no Brotli encoder; zstd is as good or better for browsers that support it).
 	encode zstd gzip
 	import security_headers
+	# World Pulse may be framed by the Only Data Centers site (its homepage globe, viz/world-pulse.html?embed&dc);
+	# every other page keeps X-Frame-Options SAMEORIGIN.
+	@pulse_embed path /viz/world-pulse.html
+	header @pulse_embed {
+		-X-Frame-Options
+		Content-Security-Policy "frame-ancestors 'self' https://onlydatacenters.tenshisystems.com"
+		defer
+	}
 
 	# The Tenshi Editor (admin.html and admin/) needs a password before the browser gets a single byte of it.
 	# The user name and bcrypt hash live on the server only, in /etc/caddy/tenshi-editor.auth (one line:
