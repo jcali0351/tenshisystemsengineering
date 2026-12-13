@@ -61,6 +61,7 @@ __DOMAIN__ {
 	@pulse_embed path /viz/world-pulse.html
 	header @pulse_embed {
 		-X-Frame-Options
+		-Content-Security-Policy-Report-Only
 		Content-Security-Policy "frame-ancestors 'self' https://onlydatacenters.tenshisystems.com"
 		defer
 	}
