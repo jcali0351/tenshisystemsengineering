@@ -594,7 +594,7 @@
   function setDCs(list) {
     const a = [];
     for (const d of list) {
-      const p = ll(d[0], d[1]), ai = !!d[6], c = ai ? [0.66, 0.45, 1] : DCMODE ? [0.24, 0.66, 1] : ramp([[1, 0.2, 0.75], [1, 0.4, 0.95], [1, 0.75, 0.95], [0.75, 0.6, 1]], rnd()), sd = rnd();
+      const p = ll(d[0], d[1]), ai = !!d[6], c = ai ? (DCMODE ? [0.1, 0.45, 1] : [0.66, 0.45, 1]) : DCMODE ? [0.5, 0.82, 1] : ramp([[1, 0.2, 0.75], [1, 0.4, 0.95], [1, 0.75, 0.95], [0.75, 0.6, 1]], rnd()), sd = rnd();
       d.sd = sd; a.push(p[0], p[1], p[2], c[0], c[1], c[2], 0.9, ai ? 2.4 + Math.min(3.2, Math.sqrt(d[5] || 100) / 13) : 1.4 + rnd() * 0.7, sd);
     }
     M.dcs = mesh(P_DC, POINT, a, gl.POINTS); L.net.count(list.length);

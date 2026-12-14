@@ -383,6 +383,8 @@
   }
   #ts-reticle::before { left:12px; top:0; width:1.5px; height:26px; }
   #ts-reticle::after { top:12px; left:0; height:1.5px; width:26px; }
+  /* the data centre globe on Only Data Centers (?dc) uses its electric blue, not violet */
+  body.dcmode { --violet:#4d9bff; --pink:#4d9bff; }
 </style>
 </head>
 <body>
@@ -453,6 +455,6 @@
 <section id="board" class="glass" hidden aria-label="Markets today"></section>
 <div id="ticker"><div id="tape" class="mono"></div></div>
 <div id="msg"></div>
-<script src="world-pulse.js?v=20261213dd"></script>
+<script src="world-pulse.js?v=20261214a"></script>
 </body>
 </html>
