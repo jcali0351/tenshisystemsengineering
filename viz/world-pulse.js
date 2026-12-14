@@ -610,6 +610,43 @@
     const g = new Map(); let top = null;                               // the densest 4-degree cluster of data centres, for the tour
     for (const d of list) { const k = Math.floor(d[0] / 4) + "," + Math.floor(d[1] / 4), c = g.get(k) || g.set(k, { n: 0, lon: 0, lat: 0 }).get(k); c.n++; c.lon += d[0]; c.lat += d[1]; if (!top || c.n > top.n) top = c; }
     if (top) S.dc = { n: top.n, lon: top.lon / top.n, lat: top.lat / top.n };
+    if (DCMODE) buildDcNet(list);
+  }
+  // ?dc: a simulated network between the data centres. They are grouped into hubs (3-degree cells, a small "router" light at
+  // each hub's centre); every hub links to its three nearest hubs, and the 36 biggest hubs (by sites, AI campuses and power)
+  // form a backbone between them, so packets of light run between data centres across every continent, not only along the
+  // undersea cables. Busier links carry more packets. Illustrative traffic, not measured.
+  function buildDcNet(list) {
+    const cells = new Map();
+    for (const d of list) {
+      const k = Math.floor(d[0] / 3) + "," + Math.floor(d[1] / 3), c = cells.get(k) || cells.set(k, { n: 0, w: 0, lon: 0, lat: 0 }).get(k);
+      c.n++; c.w += 1 + (d[6] ? 4 : 0) + Math.min(6, (d[5] || 0) / 150); c.lon += d[0]; c.lat += d[1];
+    }
+    const hubs = [...cells.values()].map((c) => ({ lon: c.lon / c.n, lat: c.lat / c.n, n: c.n, w: c.w }));
+    hubs.forEach((h) => (h.p = ll(h.lon, h.lat)));
+    const ang = (a, b) => Math.acos(Math.max(-1, Math.min(1, dot(a.p, b.p))));
+    const edges = new Map(), link = (i, j) => { if (i !== j) edges.set(Math.min(i, j) + "-" + Math.max(i, j), [Math.min(i, j), Math.max(i, j)]); };
+    const near = (i, pool, k, maxA) => pool.filter((j) => j !== i).map((j) => [ang(hubs[i], hubs[j]), j]).filter((x) => x[0] < maxA).sort((x, y) => x[0] - y[0]).slice(0, k);
+    const all = hubs.map((_, i) => i);
+    all.forEach((i) => near(i, all, 3, 3200 / 6371).forEach(([, j]) => link(i, j)));
+    const big = all.slice().sort((a, b) => hubs[b].w - hubs[a].w).slice(0, 36);
+    big.forEach((i) => near(i, big, 3, Math.PI).forEach(([, j]) => link(i, j)));
+    const arcs = [], flow = [], TRAIL = LITE ? 5 : 8, LC = [0.25, 0.6, 1];
+    for (const [i, j] of edges.values()) {
+      const A = hubs[i].p, B = hubs[j].p, om = ang(hubs[i], hubs[j]); if (om < 0.004) continue;
+      const so = Math.sin(om), n = Math.max(4, Math.ceil(om / (3 * DEG))), busy = Math.min(1, (hubs[i].w + hubs[j].w) / 160), al = 0.16 + busy * 0.24; let prev = null;
+      for (let k = 0; k <= n; k++) { const t = k / n, s1 = Math.sin((1 - t) * om) / so, s2 = Math.sin(t * om) / so, r = 1 + (0.012 + om * 0.07) * Math.sin(Math.PI * t);
+        const p = [(A[0] * s1 + B[0] * s2) * r, (A[1] * s1 + B[1] * s2) * r, (A[2] * s1 + B[2] * s2) * r];
+        if (prev) arcs.push(prev[0], prev[1], prev[2], LC[0], LC[1], LC[2], al, (k - 1) / n, p[0], p[1], p[2], LC[0], LC[1], LC[2], al, t); prev = p; }
+      const count = 2 + Math.round(busy * 6);
+      for (let k = 0; k < count; k++) {
+        const fwd = rnd() < 0.5, a = fwd ? A : B, b = fwd ? B : A, ph = rnd(), sp = (0.03 + rnd() * 0.03) / Math.max(om, 0.06), fc = ramp([[0.3, 0.75, 1], [0.7, 0.92, 1], [1, 1, 1]], rnd());
+        for (let g2 = 0; g2 < TRAIL; g2++) flow.push(a[0], a[1], a[2], b[0], b[1], b[2], ph - g2 * sp * 0.5, sp, fc[0], fc[1], fc[2], 1.0 * (1 - g2 / TRAIL), g2 ? 1.4 : 2.6);
+      }
+    }
+    M.dcLinks = mesh(P_LINE, LINE, arcs, gl.LINES);
+    M.dcFlow = mesh(P_FLOW, [["aA", 3], ["aB", 3], ["aPhase", 1], ["aSpeed", 1], ["aColor", 4], ["aSize", 1]], flow, gl.POINTS);
+    M.dcRouters = mesh(P_POINT, POINT, pts(hubs.filter((h) => h.n >= 3).map((h) => [h.lon, h.lat]), [0.85, 0.95, 1], 0.85, 1.7, 0.2), gl.POINTS);
   }
   const ODC_BASE = "https://onlydatacenters.tenshisystems.com/", ODC_RAW = "https://raw.githubusercontent.com/jcali0351/onlydatacenters/main/data/site/";
   let ODC = null;
@@ -2344,7 +2381,7 @@
     const add = (k, title, text, at, o = {}) => out.push({ k, title, text, at, dist: o.dist || 2.2, dur: o.dur || 8, link: o.link, mark: o.mark === false ? null : () => { const a = at(); return a ? ll(a[0], a[1]) : null; } });
     if (!ODC) { add("Only Data Centers", "Every data center on Earth", "Loading the catalogue…", () => [cam.lon, 25], { dist: 3.4, mark: false }); return out; }
     const ai = ODC.filter((d) => d[6] && d[5]).sort((a, b) => b[5] - a[5]);
-    add("Only Data Centers · live globe", `${ODC.length.toLocaleString("en-US")} data centers on Earth`, `Light blue points are data centers; the deep electric-blue ones are the ${ai.length} largest AI campuses, sized by power. Drag to spin, tap any point for its page.`,
+    add("Only Data Centers · live globe", `${ODC.length.toLocaleString("en-US")} data centers on Earth`, `Light blue points are data centers; the deep electric-blue ones are the ${ai.length} largest AI campuses, sized by power. The moving lights are simulated network traffic between them; violet pulses run along the undersea cables. Drag to spin, tap any point for its page.`,
       () => [-40, 30], { dist: 3.3, dur: 9, mark: false, link: ["Explore the map →", ODC_BASE + "map.html"] });
     for (const d of ai.slice(0, 8)) add(`AI campus · ${d[3] || "owner undisclosed"}`, d[2], `${fmw(d[5])} of power when finished: about as much as ${Math.round(d[5] * 1000 / 1.23 / 1000) * 1000 >= 1000 ? (Math.round(d[5] * 1000 / 1.23 / 1000) * 1000).toLocaleString("en-US") : "thousands of"} U.S. homes use on average.`,
       () => [d[0], d[1]], { dist: 1.7, link: ["Open its page →", ODC_BASE + d[4]] });
@@ -3130,7 +3167,11 @@
     if (L.pop.on) drawPoints(M.lights, t, { lift: 0.0008, sun: 2, twinkle: 0.5 });
     if (L.roads.on) { stepRoadFlow(t); drawLines(M.roads, t, { lift: 0.001, pulse: 1, freq: 28, speed: 0.55, hot: [1, 0.95, 0.7], tint: [1, 0.3, 0.45], gradF: 30 }); drawPoints(M.roadFlow, t, { lift: 0.0016, twinkle: 0.25 }); drawPoints(M.roadLive, t, { lift: 0.0022, twinkle: 0.6 }); }
     if (L.rail.on) drawLines(M.rails, t, { lift: 0.0012, pulse: 1, freq: 20, speed: 0.4, hot: [0.95, 1, 0.7], tint: [0.2, 0.95, 0.75], gradF: 24 });
-    if (L.net.on) { drawLines(M.cables, t, { lift: 0.0016, pulse: 1.3, freq: 7, speed: 0.6, hot: [1, 1, 1], tint: DCMODE ? [0.15, 0.5, 1] : [0.75, 0.3, 1], gradF: 9 }); drawDcs(t); }
+    if (L.net.on) {
+      drawLines(M.cables, t, { lift: 0.0016, pulse: 1.3, freq: 7, speed: 0.6, hot: [1, 1, 1], tint: [0.75, 0.3, 1], gradF: 9 });
+      if (DCMODE) { drawLines(M.dcLinks, t, { tint: [0.2, 0.55, 1], gradF: 3.1416, gradMix: 1 }); drawOther(M.dcFlow, P_FLOW, t); drawPoints(M.dcRouters, t, { lift: 0.0025, twinkle: 0.4 }); }
+      drawDcs(t);
+    }
     if (L.ships.on) { drawPoints(M.ports, t, { lift: 0.0018, twinkle: 0.3 }); if (live) drawOther(ships.mesh, P_MOVER, t); }
     if (L.rail.on && live) drawOther(trains.mesh, P_MOVER, t);
     if (L.routes.on) { drawLines(M.arcs, t, { tint: [1, 0.55, 0.8], gradF: 3.1416, gradMix: 1 }); drawOther(M.flow, P_FLOW, t); drawPoints(M.airports, t, { lift: 0.0025, twinkle: 0.2 }); }
