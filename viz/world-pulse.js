@@ -120,6 +120,14 @@
       vec3 p = (sin((1.0 - t) * w) * aA + sin(t * w) * aB) / s; float lift = 1.0 + (0.012 + w * 0.07) * sin(3.14159 * t);
       gl_Position = uMVP * vec4(p * lift, 1.0); vColor = vec4(aColor.rgb, aColor.a * vis(p) * sin(3.14159 * t)); gl_PointSize = max(1.0, aSize * uPx); }`, DOT_FS);
 
+  // The same packets at a fixed small height, for the ?dc internet's fibre links (which follow the ground, not flight arcs).
+  const P_FLOWLOW = program(`in vec3 aA; in vec3 aB; in float aPhase; in float aSpeed; in vec4 aColor; in float aSize;
+    uniform mat4 uMVP; uniform float uTime, uPx; ${VIS}
+    out vec4 vColor;
+    void main(){ float t = fract(aPhase + uTime * aSpeed); float w = acos(clamp(dot(aA, aB), -1.0, 1.0)); float s = max(sin(w), 1e-4);
+      vec3 p = (sin((1.0 - t) * w) * aA + sin(t * w) * aB) / s;
+      gl_Position = uMVP * vec4(p * 1.0026, 1.0); vColor = vec4(aColor.rgb, aColor.a * vis(p) * smoothstep(0.0, 0.08, t) * smoothstep(1.0, 0.92, t)); gl_PointSize = max(1.0, aSize * uPx); }`, DOT_FS);
+
   // Things that move (aircraft, ships, trains): last known place + velocity, carried forward in the shader, with a fading trail.
   const P_MOVER = program(`in vec3 aPos; in vec3 aVel; in float aT0; in float aLag; in vec4 aColor; in float aSize; in float aAlt;
     uniform mat4 uMVP; uniform float uNow, uPx; ${VIS}
@@ -612,41 +620,100 @@
     if (top) S.dc = { n: top.n, lon: top.lon / top.n, lat: top.lat / top.n };
     if (DCMODE) buildDcNet(list);
   }
-  // ?dc: a simulated network between the data centres. They are grouped into hubs (3-degree cells, a small "router" light at
-  // each hub's centre); every hub links to its three nearest hubs, and the 36 biggest hubs (by sites, AI campuses and power)
-  // form a backbone between them, so packets of light run between data centres across every continent, not only along the
-  // undersea cables. Busier links carry more packets. Illustrative traffic, not measured.
+  // ?dc: a simulated internet, shaped like the real one. Traffic doesn't run data centre to data centre: it meets at internet
+  // exchanges in a few dozen hub cities (IX below, tier 3 = the world's biggest exchange markets), travels between them on
+  // long-haul fibre that follows the land (ground-hugging links between neighbouring hubs on the same landmass; between
+  // continents it rides the undersea cables, drawn by the net layer in violet), reaches data centres over short metro links
+  // to their nearest exchange, and reaches people over access links from the biggest population centres. How busy a link is
+  // follows a gravity model: big hubs near many data centres and many people trade the most. Illustrative, not measured.
+  const IX = [ // [name, lat, lon, tier, landmass]  AM the Americas, OW Europe, Asia and Africa, OC Australia, NZ New Zealand
+    ["Ashburn", 39.04, -77.49, 3, "AM"], ["New York", 40.71, -74.0, 3, "AM"], ["Chicago", 41.88, -87.63, 3, "AM"], ["Dallas", 32.78, -96.8, 3, "AM"],
+    ["San Jose", 37.34, -121.89, 3, "AM"], ["Los Angeles", 34.05, -118.24, 2, "AM"], ["Seattle", 47.61, -122.33, 2, "AM"], ["Atlanta", 33.75, -84.39, 2, "AM"],
+    ["Miami", 25.76, -80.19, 2, "AM"], ["Denver", 39.74, -104.99, 2, "AM"], ["Phoenix", 33.45, -112.07, 2, "AM"], ["Houston", 29.76, -95.37, 1, "AM"],
+    ["Kansas City", 39.1, -94.58, 1, "AM"], ["Salt Lake City", 40.76, -111.89, 1, "AM"], ["Boston", 42.36, -71.06, 1, "AM"], ["Toronto", 43.65, -79.38, 2, "AM"],
+    ["Montreal", 45.5, -73.57, 1, "AM"], ["Vancouver", 49.28, -123.12, 1, "AM"], ["Mexico City", 19.43, -99.13, 2, "AM"], ["Querétaro", 20.59, -100.39, 1, "AM"],
+    ["Panama City", 8.98, -79.52, 1, "AM"], ["Bogotá", 4.71, -74.07, 1, "AM"], ["Lima", -12.05, -77.04, 1, "AM"], ["Santiago", -33.45, -70.67, 2, "AM"],
+    ["Buenos Aires", -34.6, -58.38, 2, "AM"], ["São Paulo", -23.55, -46.63, 3, "AM"], ["Rio de Janeiro", -22.91, -43.17, 1, "AM"], ["Fortaleza", -3.73, -38.53, 2, "AM"],
+    ["London", 51.51, -0.13, 3, "OW"], ["Amsterdam", 52.37, 4.9, 3, "OW"], ["Frankfurt", 50.11, 8.68, 3, "OW"], ["Paris", 48.86, 2.35, 3, "OW"],
+    ["Marseille", 43.3, 5.37, 2, "OW"], ["Madrid", 40.42, -3.7, 2, "OW"], ["Lisbon", 38.72, -9.14, 1, "OW"], ["Milan", 45.46, 9.19, 2, "OW"],
+    ["Zurich", 47.38, 8.54, 1, "OW"], ["Vienna", 48.21, 16.37, 1, "OW"], ["Warsaw", 52.23, 21.01, 2, "OW"], ["Stockholm", 59.33, 18.07, 2, "OW"],
+    ["Copenhagen", 55.68, 12.57, 1, "OW"], ["Oslo", 59.91, 10.75, 1, "OW"], ["Helsinki", 60.17, 24.94, 1, "OW"], ["Dublin", 53.35, -6.26, 2, "OW"],
+    ["Brussels", 50.85, 4.35, 1, "OW"], ["Prague", 50.08, 14.44, 1, "OW"], ["Bucharest", 44.43, 26.1, 1, "OW"], ["Sofia", 42.7, 23.32, 1, "OW"],
+    ["Athens", 37.98, 23.73, 1, "OW"], ["Istanbul", 41.01, 28.98, 2, "OW"], ["Kyiv", 50.45, 30.52, 1, "OW"], ["Moscow", 55.76, 37.62, 2, "OW"],
+    ["Novosibirsk", 55.01, 82.93, 1, "OW"], ["Almaty", 43.24, 76.95, 1, "OW"], ["Tel Aviv", 32.09, 34.78, 1, "OW"], ["Tehran", 35.69, 51.39, 1, "OW"],
+    ["Riyadh", 24.71, 46.68, 1, "OW"], ["Dubai", 25.2, 55.27, 2, "OW"], ["Cairo", 30.04, 31.24, 1, "OW"], ["Djibouti", 11.59, 43.15, 1, "OW"],
+    ["Nairobi", -1.29, 36.82, 1, "OW"], ["Johannesburg", -26.2, 28.05, 2, "OW"], ["Cape Town", -33.92, 18.42, 1, "OW"], ["Lagos", 6.52, 3.38, 1, "OW"],
+    ["Accra", 5.6, -0.19, 1, "OW"], ["Casablanca", 33.57, -7.59, 1, "OW"], ["Mumbai", 19.08, 72.88, 3, "OW"], ["Delhi", 28.61, 77.21, 2, "OW"],
+    ["Chennai", 13.08, 80.27, 2, "OW"], ["Bangalore", 12.97, 77.59, 1, "OW"], ["Singapore", 1.35, 103.82, 3, "OW"], ["Kuala Lumpur", 3.14, 101.69, 1, "OW"],
+    ["Jakarta", -6.21, 106.85, 2, "OW"], ["Bangkok", 13.76, 100.5, 1, "OW"], ["Hanoi", 21.03, 105.85, 1, "OW"], ["Hong Kong", 22.32, 114.17, 3, "OW"],
+    ["Guangzhou", 23.13, 113.26, 1, "OW"], ["Shanghai", 31.23, 121.47, 2, "OW"], ["Beijing", 39.9, 116.41, 2, "OW"], ["Taipei", 25.03, 121.57, 2, "OW"],
+    ["Manila", 14.6, 120.98, 1, "OW"], ["Seoul", 37.57, 126.98, 2, "OW"], ["Tokyo", 35.68, 139.69, 3, "OW"], ["Osaka", 34.69, 135.5, 2, "OW"],
+    ["Sydney", -33.87, 151.21, 3, "OC"], ["Melbourne", -37.81, 144.96, 2, "OC"], ["Brisbane", -27.47, 153.03, 1, "OC"], ["Perth", -31.95, 115.86, 1, "OC"],
+    ["Auckland", -36.85, 174.76, 1, "NZ"]];
   function buildDcNet(list) {
+    const R = 6371, km = (a, b) => Math.acos(Math.max(-1, Math.min(1, dot(a, b)))) * R;
+    const hubs = IX.map(([name, lat, lon, tier, land]) => ({ name, tier, land, p: ll(lon, lat), lon, lat, dc: 0, pop: 0 }));
+    const nearest = (p, maxKm) => { let best = -1, bd = maxKm; hubs.forEach((h, i) => { const d = km(p, h.p); if (d < bd) { bd = d; best = i; } }); return [best, bd]; };
+    // data centres, in 2-degree clusters, each to its nearest exchange (metro / regional links)
     const cells = new Map();
     for (const d of list) {
-      const k = Math.floor(d[0] / 3) + "," + Math.floor(d[1] / 3), c = cells.get(k) || cells.set(k, { n: 0, w: 0, lon: 0, lat: 0 }).get(k);
+      const k = Math.floor(d[0] / 2) + "," + Math.floor(d[1] / 2), c = cells.get(k) || cells.set(k, { n: 0, w: 0, lon: 0, lat: 0 }).get(k);
       c.n++; c.w += 1 + (d[6] ? 4 : 0) + Math.min(6, (d[5] || 0) / 150); c.lon += d[0]; c.lat += d[1];
     }
-    const hubs = [...cells.values()].map((c) => ({ lon: c.lon / c.n, lat: c.lat / c.n, n: c.n, w: c.w }));
-    hubs.forEach((h) => (h.p = ll(h.lon, h.lat)));
-    const ang = (a, b) => Math.acos(Math.max(-1, Math.min(1, dot(a.p, b.p))));
-    const edges = new Map(), link = (i, j) => { if (i !== j) edges.set(Math.min(i, j) + "-" + Math.max(i, j), [Math.min(i, j), Math.max(i, j)]); };
-    const near = (i, pool, k, maxA) => pool.filter((j) => j !== i).map((j) => [ang(hubs[i], hubs[j]), j]).filter((x) => x[0] < maxA).sort((x, y) => x[0] - y[0]).slice(0, k);
-    const all = hubs.map((_, i) => i);
-    all.forEach((i) => near(i, all, 3, 3200 / 6371).forEach(([, j]) => link(i, j)));
-    const big = all.slice().sort((a, b) => hubs[b].w - hubs[a].w).slice(0, 36);
-    big.forEach((i) => near(i, big, 3, Math.PI).forEach(([, j]) => link(i, j)));
-    const arcs = [], flow = [], TRAIL = LITE ? 5 : 8, LC = [0.25, 0.6, 1];
-    for (const [i, j] of edges.values()) {
-      const A = hubs[i].p, B = hubs[j].p, om = ang(hubs[i], hubs[j]); if (om < 0.004) continue;
-      const so = Math.sin(om), n = Math.max(4, Math.ceil(om / (3 * DEG))), busy = Math.min(1, (hubs[i].w + hubs[j].w) / 160), al = 0.16 + busy * 0.24; let prev = null;
-      for (let k = 0; k <= n; k++) { const t = k / n, s1 = Math.sin((1 - t) * om) / so, s2 = Math.sin(t * om) / so, r = 1 + (0.012 + om * 0.07) * Math.sin(Math.PI * t);
-        const p = [(A[0] * s1 + B[0] * s2) * r, (A[1] * s1 + B[1] * s2) * r, (A[2] * s1 + B[2] * s2) * r];
-        if (prev) arcs.push(prev[0], prev[1], prev[2], LC[0], LC[1], LC[2], al, (k - 1) / n, p[0], p[1], p[2], LC[0], LC[1], LC[2], al, t); prev = p; }
-      const count = 2 + Math.round(busy * 6);
-      for (let k = 0; k < count; k++) {
-        const fwd = rnd() < 0.5, a = fwd ? A : B, b = fwd ? B : A, ph = rnd(), sp = (0.03 + rnd() * 0.03) / Math.max(om, 0.06), fc = ramp([[0.3, 0.75, 1], [0.7, 0.92, 1], [1, 1, 1]], rnd());
-        for (let g2 = 0; g2 < TRAIL; g2++) flow.push(a[0], a[1], a[2], b[0], b[1], b[2], ph - g2 * sp * 0.5, sp, fc[0], fc[1], fc[2], 1.0 * (1 - g2 / TRAIL), g2 ? 1.4 : 2.6);
-      }
+    const metro = [];
+    for (const c of cells.values()) {
+      const p = ll(c.lon / c.n, c.lat / c.n), [h, d] = nearest(p, 1600); if (h < 0) continue;
+      hubs[h].dc += c.w; if (d > 40) metro.push([p, hubs[h].p, c.w]);
     }
-    M.dcLinks = mesh(P_LINE, LINE, arcs, gl.LINES);
-    M.dcFlow = mesh(P_FLOW, [["aA", 3], ["aB", 3], ["aPhase", 1], ["aSpeed", 1], ["aColor", 4], ["aSize", 1]], flow, gl.POINTS);
-    M.dcRouters = mesh(P_POINT, POINT, pts(hubs.filter((h) => h.n >= 3).map((h) => [h.lon, h.lat]), [0.85, 0.95, 1], 0.85, 1.7, 0.2), gl.POINTS);
+    // people: the 420 most populous half-degree cells, each to its nearest exchange (access links)
+    const access = [];
+    const pop = ((world && world.pop) || []).slice().sort((a, b) => b[2] - a[2]).slice(0, 420);
+    for (const [x, y, k] of pop) {
+      const p = ll(x / 100, y / 100), [h, d] = nearest(p, 1400); if (h < 0) continue;
+      hubs[h].pop += k; if (d > 30) access.push([p, hubs[h].p, k]);
+    }
+    const maxPop = Math.max(1, ...hubs.map((h) => h.pop));
+    hubs.forEach((h) => (h.W = h.tier * h.tier + h.dc / 25 + 6 * h.pop / maxPop));
+    // the backbone: each exchange to its 3 nearest on the same landmass (within 2,600 km), and every tier-3 exchange to its
+    // 2 nearest tier-2+ exchanges (within 4,500 km): the meshed long-haul routes real backbones run
+    const edges = new Map(), link = (i, j) => { if (i !== j) edges.set(Math.min(i, j) + "-" + Math.max(i, j), [Math.min(i, j), Math.max(i, j)]); };
+    const near = (i, ok, k, maxKm) => hubs.map((h, j) => [km(hubs[i].p, h.p), j]).filter(([d, j]) => j !== i && d < maxKm && hubs[j].land === hubs[i].land && ok(hubs[j])).sort((a, b) => a[0] - b[0]).slice(0, k);
+    hubs.forEach((_, i) => near(i, () => true, 3, 2600).forEach(([, j]) => link(i, j)));
+    hubs.forEach((h, i) => { if (h.tier === 3) near(i, (g) => g.tier >= 2, 2, 4500).forEach(([, j]) => link(i, j)); });
+    const maxW = Math.max(...hubs.map((h) => h.W));
+    // ground-hugging geometry: segments along the great circle at a fixed small height (fibre, not flight paths)
+    const LIFT = 1.0022, lines = [], flow = [], TRAIL = LITE ? 5 : 8;
+    const seg = (A, B, col, al) => {
+      const om = Math.acos(Math.max(-1, Math.min(1, dot(A, B)))); if (om < 0.002) return 0;
+      const so = Math.sin(om), n = Math.max(2, Math.ceil(om / (2 * DEG))); let prev = null;
+      for (let k = 0; k <= n; k++) { const t = k / n, s1 = Math.sin((1 - t) * om) / so, s2 = Math.sin(t * om) / so;
+        const p = [(A[0] * s1 + B[0] * s2) * LIFT, (A[1] * s1 + B[1] * s2) * LIFT, (A[2] * s1 + B[2] * s2) * LIFT];
+        if (prev) lines.push(prev[0], prev[1], prev[2], col[0], col[1], col[2], al, (k - 1) / n, p[0], p[1], p[2], col[0], col[1], col[2], al, t); prev = p; }
+      return om;
+    };
+    const packets = (A, B, om, count, speed, cols, head, alpha) => {
+      for (let k = 0; k < count; k++) {
+        const fwd = rnd() < 0.5, a = fwd ? A : B, b = fwd ? B : A, ph = rnd(), sp = speed * (0.8 + rnd() * 0.5) / Math.max(om, 0.02), fc = ramp(cols, rnd());
+        for (let g2 = 0; g2 < TRAIL; g2++) flow.push(a[0], a[1], a[2], b[0], b[1], b[2], ph - g2 * Math.min(0.08, 0.0045 / Math.max(om, 0.01)), sp, fc[0], fc[1], fc[2], alpha * (1 - g2 / TRAIL), g2 ? head * 0.6 : head);
+      }
+    };
+    for (const [i, j] of edges.values()) {   // backbone: bright, busy, fast
+      const A = hubs[i].p, B = hubs[j].p, g = Math.sqrt(hubs[i].W * hubs[j].W) / maxW;
+      const om = seg(A, B, [0.25, 0.6, 1], 0.2 + g * 0.35); if (!om) continue;
+      packets(A, B, om, 2 + Math.round(g * 10 + om * 6), 0.06, [[0.45, 0.8, 1], [0.8, 0.95, 1], [1, 1, 1]], 2.4, 1);
+    }
+    for (const [A, B, w] of metro) {          // metro: data centres to their exchange
+      const om = seg(A, B, [0.35, 0.72, 1], 0.12 + Math.min(0.2, w / 120)); if (!om) continue;
+      packets(A, B, om, 1 + Math.min(4, Math.round(w / 12)), 0.035, [[0.5, 0.85, 1], [0.85, 0.97, 1]], 1.8, 0.9);
+    }
+    for (const [A, B, k] of access) {         // access: people to their exchange, faint and many
+      const om = seg(A, B, [0.85, 0.9, 1], 0.05); if (!om) continue;
+      packets(A, B, om, 1 + Math.min(3, Math.round(k / 1.5e6)), 0.03, [[1, 0.93, 0.75], [1, 1, 1]], 1.3, 0.75);
+    }
+    M.dcLinks = mesh(P_LINE, LINE, lines, gl.LINES);
+    M.dcFlow = mesh(P_FLOWLOW, [["aA", 3], ["aB", 3], ["aPhase", 1], ["aSpeed", 1], ["aColor", 4], ["aSize", 1]], flow, gl.POINTS);
+    const ix = []; for (const h of hubs) ix.push(h.p[0], h.p[1], h.p[2], 0.85, 0.95, 1, 0.95, 1.6 + h.tier * 0.9, rnd());
+    M.dcRouters = mesh(P_POINT, POINT, ix, gl.POINTS);
   }
   const ODC_BASE = "https://onlydatacenters.tenshisystems.com/", ODC_RAW = "https://raw.githubusercontent.com/jcali0351/onlydatacenters/main/data/site/";
   let ODC = null;
@@ -2381,7 +2448,7 @@
     const add = (k, title, text, at, o = {}) => out.push({ k, title, text, at, dist: o.dist || 2.2, dur: o.dur || 8, link: o.link, mark: o.mark === false ? null : () => { const a = at(); return a ? ll(a[0], a[1]) : null; } });
     if (!ODC) { add("Only Data Centers", "Every data center on Earth", "Loading the catalogue…", () => [cam.lon, 25], { dist: 3.4, mark: false }); return out; }
     const ai = ODC.filter((d) => d[6] && d[5]).sort((a, b) => b[5] - a[5]);
-    add("Only Data Centers · live globe", `${ODC.length.toLocaleString("en-US")} data centers on Earth`, `Light blue points are data centers; the deep electric-blue ones are the ${ai.length} largest AI campuses, sized by power. The moving lights are simulated network traffic between them; violet pulses run along the undersea cables. Drag to spin, tap any point for its page.`,
+    add("Only Data Centers · live globe", `${ODC.length.toLocaleString("en-US")} data centers on Earth`, `Light blue points are data centers; the deep electric-blue ones are the ${ai.length} largest AI campuses, sized by power. The moving lights simulate internet traffic: between exchange hubs on long-haul fibre, out to data centres and to where people live; violet pulses run along the undersea cables. Drag to spin, tap any point for its page.`,
       () => [-40, 30], { dist: 3.3, dur: 9, mark: false, link: ["Explore the map →", ODC_BASE + "map.html"] });
     for (const d of ai.slice(0, 8)) add(`AI campus · ${d[3] || "owner undisclosed"}`, d[2], `${fmw(d[5])} of power when finished: about as much as ${Math.round(d[5] * 1000 / 1.23 / 1000) * 1000 >= 1000 ? (Math.round(d[5] * 1000 / 1.23 / 1000) * 1000).toLocaleString("en-US") : "thousands of"} U.S. homes use on average.`,
       () => [d[0], d[1]], { dist: 1.7, link: ["Open its page →", ODC_BASE + d[4]] });
@@ -3169,7 +3236,7 @@
     if (L.rail.on) drawLines(M.rails, t, { lift: 0.0012, pulse: 1, freq: 20, speed: 0.4, hot: [0.95, 1, 0.7], tint: [0.2, 0.95, 0.75], gradF: 24 });
     if (L.net.on) {
       drawLines(M.cables, t, { lift: 0.0016, pulse: 1.3, freq: 7, speed: 0.6, hot: [1, 1, 1], tint: [0.75, 0.3, 1], gradF: 9 });
-      if (DCMODE) { drawLines(M.dcLinks, t, { tint: [0.2, 0.55, 1], gradF: 3.1416, gradMix: 1 }); drawOther(M.dcFlow, P_FLOW, t); drawPoints(M.dcRouters, t, { lift: 0.0025, twinkle: 0.4 }); }
+      if (DCMODE) { drawLines(M.dcLinks, t, {}); drawOther(M.dcFlow, P_FLOWLOW, t); drawPoints(M.dcRouters, t, { lift: 0.0028, twinkle: 0.35 }); }
       drawDcs(t);
     }
     if (L.ships.on) { drawPoints(M.ports, t, { lift: 0.0018, twinkle: 0.3 }); if (live) drawOther(ships.mesh, P_MOVER, t); }
