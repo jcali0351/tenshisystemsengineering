@@ -39,8 +39,13 @@
   const rnd = Math.random;
 
   /* ---------- WebGL helpers ---------- */
+  // ?dc: the data centre globe wears Only Data Centers' electric blue: the violet limb, halo and night sea turn blue
+  function blueSky(src) {
+    return src.replace("vec3(0.55, 0.2, 1.0)", "vec3(0.1, 0.45, 1.0)").replace("vec3(1.0, 0.25, 0.8), vec3(0.5, 0.3, 1.0)", "vec3(0.15, 0.5, 1.0), vec3(0.1, 0.42, 1.0)")
+      .replace("vec3(0.012, 0.008, 0.04)", "vec3(0.006, 0.012, 0.04)");
+  }
   function program(vs, fs) {
-    const mk = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, "#version 300 es\nprecision highp float;\n" + src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.error("shader:", gl.getShaderInfoLog(s), src); return s; };
+    const mk = (type, src) => { const s = gl.createShader(type); if (DCMODE) src = blueSky(src); gl.shaderSource(s, "#version 300 es\nprecision highp float;\n" + src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.error("shader:", gl.getShaderInfoLog(s), src); return s; };
     const p = gl.createProgram(); gl.attachShader(p, mk(gl.VERTEX_SHADER, vs)); gl.attachShader(p, mk(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) console.error("link:", gl.getProgramInfoLog(p));
     const u = {}; const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
@@ -393,6 +398,7 @@
 
   /* ---------- layers ---------- */
   const C = { land: [0.56, 0.5, 1.0], coast: [0.62, 0.48, 1.0], cable: [0.25, 0.85, 1.0], dc: [1.0, 0.31, 0.85], air: [1.0, 0.86, 0.45], route: [0.72, 0.56, 1.0], ship: [0.37, 0.92, 0.83], rail: [0.64, 0.9, 0.3], road: [1.0, 0.6, 0.25], up: [0.29, 0.87, 0.5], down: [0.98, 0.44, 0.52] };
+  if (DCMODE) Object.assign(C, { land: [0.25, 0.55, 1.0], coast: [0.3, 0.65, 1.0], dc: [0.1, 0.45, 1.0], route: [0.35, 0.6, 1.0] });   // ?dc: no violet
   const css = (c) => `rgb(${c.map((x) => Math.round(x * 255)).join(",")})`;
   const LAYERS = [
     { id: "paint", name: "Natural colour (painted)", color: [0.45, 0.82, 0.5], unit: "" },    // the painted Earth under every other layer
@@ -2338,7 +2344,7 @@
     const add = (k, title, text, at, o = {}) => out.push({ k, title, text, at, dist: o.dist || 2.2, dur: o.dur || 8, link: o.link, mark: o.mark === false ? null : () => { const a = at(); return a ? ll(a[0], a[1]) : null; } });
     if (!ODC) { add("Only Data Centers", "Every data center on Earth", "Loading the catalogue…", () => [cam.lon, 25], { dist: 3.4, mark: false }); return out; }
     const ai = ODC.filter((d) => d[6] && d[5]).sort((a, b) => b[5] - a[5]);
-    add("Only Data Centers · live globe", `${ODC.length.toLocaleString("en-US")} data centers on Earth`, `Blue points are data centers; violet ones are the ${ai.length} largest AI campuses, sized by power. Drag to spin, tap any point for its page.`,
+    add("Only Data Centers · live globe", `${ODC.length.toLocaleString("en-US")} data centers on Earth`, `Light blue points are data centers; the deep electric-blue ones are the ${ai.length} largest AI campuses, sized by power. Drag to spin, tap any point for its page.`,
       () => [-40, 30], { dist: 3.3, dur: 9, mark: false, link: ["Explore the map →", ODC_BASE + "map.html"] });
     for (const d of ai.slice(0, 8)) add(`AI campus · ${d[3] || "owner undisclosed"}`, d[2], `${fmw(d[5])} of power when finished: about as much as ${Math.round(d[5] * 1000 / 1.23 / 1000) * 1000 >= 1000 ? (Math.round(d[5] * 1000 / 1.23 / 1000) * 1000).toLocaleString("en-US") : "thousands of"} U.S. homes use on average.`,
       () => [d[0], d[1]], { dist: 1.7, link: ["Open its page →", ODC_BASE + d[4]] });
@@ -3124,7 +3130,7 @@
     if (L.pop.on) drawPoints(M.lights, t, { lift: 0.0008, sun: 2, twinkle: 0.5 });
     if (L.roads.on) { stepRoadFlow(t); drawLines(M.roads, t, { lift: 0.001, pulse: 1, freq: 28, speed: 0.55, hot: [1, 0.95, 0.7], tint: [1, 0.3, 0.45], gradF: 30 }); drawPoints(M.roadFlow, t, { lift: 0.0016, twinkle: 0.25 }); drawPoints(M.roadLive, t, { lift: 0.0022, twinkle: 0.6 }); }
     if (L.rail.on) drawLines(M.rails, t, { lift: 0.0012, pulse: 1, freq: 20, speed: 0.4, hot: [0.95, 1, 0.7], tint: [0.2, 0.95, 0.75], gradF: 24 });
-    if (L.net.on) { drawLines(M.cables, t, { lift: 0.0016, pulse: 1.3, freq: 7, speed: 0.6, hot: [1, 1, 1], tint: [0.75, 0.3, 1], gradF: 9 }); drawDcs(t); }
+    if (L.net.on) { drawLines(M.cables, t, { lift: 0.0016, pulse: 1.3, freq: 7, speed: 0.6, hot: [1, 1, 1], tint: DCMODE ? [0.15, 0.5, 1] : [0.75, 0.3, 1], gradF: 9 }); drawDcs(t); }
     if (L.ships.on) { drawPoints(M.ports, t, { lift: 0.0018, twinkle: 0.3 }); if (live) drawOther(ships.mesh, P_MOVER, t); }
     if (L.rail.on && live) drawOther(trains.mesh, P_MOVER, t);
     if (L.routes.on) { drawLines(M.arcs, t, { tint: [1, 0.55, 0.8], gradF: 3.1416, gradMix: 1 }); drawOther(M.flow, P_FLOW, t); drawPoints(M.airports, t, { lift: 0.0025, twinkle: 0.2 }); }
