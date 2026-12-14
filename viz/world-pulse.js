@@ -128,6 +128,19 @@
       vec3 p = (sin((1.0 - t) * w) * aA + sin(t * w) * aB) / s;
       gl_Position = uMVP * vec4(p * 1.0026, 1.0); vColor = vec4(aColor.rgb, aColor.a * vis(p) * smoothstep(0.0, 0.08, t) * smoothstep(1.0, 0.92, t)); gl_PointSize = max(1.0, aSize * uPx); }`, DOT_FS);
 
+  // Packets along a multi-segment route (?dc: railways, roads, cables). Each vertex is one segment's copy of a packet: aS and
+  // aL are where the segment starts and how long it is, as fractions of the route; the copy shows only while the packet's
+  // position along the whole route (one clock, aPhase + time * aSpeed) is inside its segment.
+  const P_PATHFLOW = program(`in vec3 aA; in vec3 aB; in float aS; in float aL; in float aPhase; in float aSpeed; in vec4 aColor; in float aSize;
+    uniform mat4 uMVP; uniform float uTime, uPx; ${VIS}
+    out vec4 vColor;
+    void main(){ float g = fract(aPhase + uTime * aSpeed); float u = (g - aS) / max(aL, 1e-6);
+      float on = step(0.0, u) * step(u, 1.0); u = clamp(u, 0.0, 1.0);
+      float w = acos(clamp(dot(aA, aB), -1.0, 1.0)); float s = max(sin(w), 1e-4);
+      vec3 p = w < 1e-4 ? aA : (sin((1.0 - u) * w) * aA + sin(u * w) * aB) / s;
+      gl_Position = uMVP * vec4(p * 1.0026, 1.0);
+      vColor = vec4(aColor.rgb, aColor.a * on * vis(p) * smoothstep(0.0, 0.02, g) * smoothstep(1.0, 0.98, g)); gl_PointSize = on > 0.5 ? max(1.0, aSize * uPx) : 0.0; }`, DOT_FS);
+
   // Things that move (aircraft, ships, trains): last known place + velocity, carried forward in the shader, with a fading trail.
   const P_MOVER = program(`in vec3 aPos; in vec3 aVel; in float aT0; in float aLag; in vec4 aColor; in float aSize; in float aAlt;
     uniform mat4 uMVP; uniform float uNow, uPx; ${VIS}
@@ -697,7 +710,40 @@
         for (let g2 = 0; g2 < TRAIL; g2++) flow.push(a[0], a[1], a[2], b[0], b[1], b[2], ph - g2 * Math.min(0.08, 0.0045 / Math.max(om, 0.01)), sp, fc[0], fc[1], fc[2], alpha * (1 - g2 / TRAIL), g2 ? head * 0.6 : head);
       }
     };
-    for (const [i, j] of edges.values()) {   // backbone: bright, busy, fast
+    // packets that run a whole multi-segment route on one clock (P_PATHFLOW): each segment of the path gets a copy that only
+    // shows while the packet is on it, so the light flows continuously round the bends of a railway or a cable
+    const pflow = [];
+    const pathPackets = (P, count, speed, cols, head, alpha) => {
+      const segs = []; let tot = 0;
+      for (let k = 0; k < P.length - 1; k++) { const om = Math.acos(Math.max(-1, Math.min(1, dot(P[k], P[k + 1])))); if (om < 1e-5) continue; segs.push([P[k], P[k + 1], tot, om]); tot += om; }
+      if (tot < 0.002) return;
+      const trailStep = Math.min(0.05, 0.0045 / tot);
+      for (let k = 0; k < count; k++) {
+        const fwd = rnd() < 0.5, ph = rnd(), sp = speed * (0.8 + rnd() * 0.5) / tot, fc = ramp(cols, rnd());
+        for (let g2 = 0; g2 < TRAIL; g2++) for (const [a, b, s0, om] of segs) {
+          const A = fwd ? a : b, B = fwd ? b : a, s = fwd ? s0 / tot : (tot - s0 - om) / tot;
+          pflow.push(A[0], A[1], A[2], B[0], B[1], B[2], s, om / tot, ph - g2 * trailStep, sp, fc[0], fc[1], fc[2], alpha * (1 - g2 / TRAIL), g2 ? head * 0.6 : head);
+        }
+      }
+    };
+    const pathLine = (P, col, al) => { for (let k = 0; k < P.length - 1; k++) seg(P[k], P[k + 1], col, al); };
+    if (DCBB) {
+      // the backbone along the real rail and road network (tools/dc_backbone.py); sea crossings ride the cables below
+      for (const [i, j, , path] of DCBB.links) {
+        const P = path.map(([lon, lat]) => ll(lon, lat)), g = Math.sqrt(hubs[i].W * hubs[j].W) / maxW, om = Math.acos(Math.max(-1, Math.min(1, dot(hubs[i].p, hubs[j].p))));
+        pathLine(P, [0.25, 0.6, 1], 0.22 + g * 0.35);
+        pathPackets(P, 2 + Math.round(g * 9 + om * 5), 0.06, [[0.45, 0.8, 1], [0.8, 0.95, 1], [1, 1, 1]], 2.4, 1);
+      }
+      // undersea: packets along every stitched OpenStreetMap cable (drawn violet by the net layer) and along the major
+      // systems it lacks (drawn here, violet, approximate paths from their landing points)
+      for (const path of DCBB.cables) pathPackets(path.map(([lon, lat]) => ll(lon, lat)), 1 + Math.min(3, Math.round(path.length / 8)), 0.07, [[0.75, 0.45, 1], [0.95, 0.8, 1]], 2.1, 0.95);
+      for (const [, path] of DCBB.major) {
+        const P = path.map(([lon, lat]) => ll(lon, lat));
+        pathLine(P, [0.75, 0.35, 1], 0.3);
+        let tot = 0; for (let k = 0; k < P.length - 1; k++) tot += Math.acos(Math.max(-1, Math.min(1, dot(P[k], P[k + 1]))));
+        pathPackets(P, 2 + Math.round(tot * 3), 0.07, [[0.75, 0.45, 1], [0.95, 0.8, 1], [1, 1, 1]], 2.3, 1);
+      }
+    } else for (const [i, j] of edges.values()) {   // (until the routes load) straight backbone links
       const A = hubs[i].p, B = hubs[j].p, g = Math.sqrt(hubs[i].W * hubs[j].W) / maxW;
       const om = seg(A, B, [0.25, 0.6, 1], 0.2 + g * 0.35); if (!om) continue;
       packets(A, B, om, 2 + Math.round(g * 10 + om * 6), 0.06, [[0.45, 0.8, 1], [0.8, 0.95, 1], [1, 1, 1]], 2.4, 1);
@@ -712,11 +758,14 @@
     }
     M.dcLinks = mesh(P_LINE, LINE, lines, gl.LINES);
     M.dcFlow = mesh(P_FLOWLOW, [["aA", 3], ["aB", 3], ["aPhase", 1], ["aSpeed", 1], ["aColor", 4], ["aSize", 1]], flow, gl.POINTS);
+    M.dcPath = mesh(P_PATHFLOW, [["aA", 3], ["aB", 3], ["aS", 1], ["aL", 1], ["aPhase", 1], ["aSpeed", 1], ["aColor", 4], ["aSize", 1]], pflow, gl.POINTS);
     const ix = []; for (const h of hubs) ix.push(h.p[0], h.p[1], h.p[2], 0.85, 0.95, 1, 0.95, 1.6 + h.tier * 0.9, rnd());
     M.dcRouters = mesh(P_POINT, POINT, ix, gl.POINTS);
   }
   const ODC_BASE = "https://onlydatacenters.tenshisystems.com/", ODC_RAW = "https://raw.githubusercontent.com/jcali0351/onlydatacenters/main/data/site/";
-  let ODC = null;
+  let ODC = null, DCBB = null;
+  // ?dc: the backbone routed along real railways and roads, and the undersea cable routes (tools/dc_backbone.py)
+  if (DCMODE) fetch("../data/globe/dc-backbone.json").then((r) => (r.ok ? r.json() : Promise.reject())).then((b) => { DCBB = b; if (ODC) setDCs(ODC); }).catch(() => {});
   if (DCMODE) Promise.all([fetch(ODC_RAW + "points.json").then((r) => r.json()), fetch(ODC_RAW + "pages.json").then((r) => r.json()).catch(() => ({ site: {} }))]).then(([p, pg]) => {
     const c = {}; p.cols.forEach((k, i) => (c[k] = i));
     ODC = p.rows.map((r) => [r[c.lon], r[c.lat], r[c.name], r[c.operator], pg.site[r[c.id]] || "site.html?id=" + encodeURIComponent(r[c.id]), r[c.power_mw] || 0, r[c.flags].includes("a")]);
@@ -2448,7 +2497,7 @@
     const add = (k, title, text, at, o = {}) => out.push({ k, title, text, at, dist: o.dist || 2.2, dur: o.dur || 8, link: o.link, mark: o.mark === false ? null : () => { const a = at(); return a ? ll(a[0], a[1]) : null; } });
     if (!ODC) { add("Only Data Centers", "Every data center on Earth", "Loading the catalogue…", () => [cam.lon, 25], { dist: 3.4, mark: false }); return out; }
     const ai = ODC.filter((d) => d[6] && d[5]).sort((a, b) => b[5] - a[5]);
-    add("Only Data Centers · live globe", `${ODC.length.toLocaleString("en-US")} data centers on Earth`, `Light blue points are data centers; the deep electric-blue ones are the ${ai.length} largest AI campuses, sized by power. The moving lights simulate internet traffic: between exchange hubs on long-haul fibre, out to data centres and to where people live; violet pulses run along the undersea cables. Drag to spin, tap any point for its page.`,
+    add("Only Data Centers · live globe", `${ODC.length.toLocaleString("en-US")} data centers on Earth`, `Light blue points are data centers; the deep electric-blue ones are the ${ai.length} largest AI campuses, sized by power. The moving lights simulate internet traffic: blue along long-haul fibre routes that follow real railways and highways between internet exchanges, out to data centres and to where people live; violet along the undersea cables (mapped ones from OpenStreetMap, major systems drawn approximately from their landing points). Drag to spin, tap any point for its page.`,
       () => [-40, 30], { dist: 3.3, dur: 9, mark: false, link: ["Explore the map →", ODC_BASE + "map.html"] });
     for (const d of ai.slice(0, 8)) add(`AI campus · ${d[3] || "owner undisclosed"}`, d[2], `${fmw(d[5])} of power when finished: about as much as ${Math.round(d[5] * 1000 / 1.23 / 1000) * 1000 >= 1000 ? (Math.round(d[5] * 1000 / 1.23 / 1000) * 1000).toLocaleString("en-US") : "thousands of"} U.S. homes use on average.`,
       () => [d[0], d[1]], { dist: 1.7, link: ["Open its page →", ODC_BASE + d[4]] });
@@ -3236,7 +3285,7 @@
     if (L.rail.on) drawLines(M.rails, t, { lift: 0.0012, pulse: 1, freq: 20, speed: 0.4, hot: [0.95, 1, 0.7], tint: [0.2, 0.95, 0.75], gradF: 24 });
     if (L.net.on) {
       drawLines(M.cables, t, { lift: 0.0016, pulse: 1.3, freq: 7, speed: 0.6, hot: [1, 1, 1], tint: [0.75, 0.3, 1], gradF: 9 });
-      if (DCMODE) { drawLines(M.dcLinks, t, {}); drawOther(M.dcFlow, P_FLOWLOW, t); drawPoints(M.dcRouters, t, { lift: 0.0028, twinkle: 0.35 }); }
+      if (DCMODE) { drawLines(M.dcLinks, t, {}); drawOther(M.dcFlow, P_FLOWLOW, t); drawOther(M.dcPath, P_PATHFLOW, t); drawPoints(M.dcRouters, t, { lift: 0.0028, twinkle: 0.35 }); }
       drawDcs(t);
     }
     if (L.ships.on) { drawPoints(M.ports, t, { lift: 0.0018, twinkle: 0.3 }); if (live) drawOther(ships.mesh, P_MOVER, t); }
