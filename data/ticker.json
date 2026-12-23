@@ -1,15 +1,15 @@
 {
-  "updatedAt": "2026-12-23T00:41:14.478Z",
+  "updatedAt": "2026-12-23T01:27:32.335Z",
   "delayed": true,
   "quotes": [
     {
       "name": "S&P 500",
       "code": null,
       "kind": "index",
-      "price": 7349.16,
-      "change": 455.7,
-      "pct": 6.61,
-      "time": "2026-12-21T21:00:00.000Z",
+      "price": 7318.07,
+      "change": 424.61,
+      "pct": 6.16,
+      "time": "2026-12-22T21:36:55.000Z",
       "source": "Yahoo Finance"
     },
     {
