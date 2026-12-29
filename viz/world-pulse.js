@@ -14,7 +14,7 @@
   const $ = (s) => document.querySelector(s);
   const EMBED = /[?&]embed/.test(location.search), QS = new URLSearchParams(location.search);
   if (EMBED) { document.body.classList.add("embed"); $("#panel").open = false; }
-  const DCMODE = QS.has("dc");                                       // ?dc: the data centre globe for onlydatacenters.tenshisystems.com
+  const DCMODE = QS.has("dc");                                       // ?dc: the data centre globe for odcmatrix.com (ODC Matrix, once Only Data Centers)
   if (DCMODE) document.body.classList.add("dcmode");
   const SMALL = Math.min(innerWidth, innerHeight) < 620;
   if (SMALL) $("#panel").open = false;
@@ -762,7 +762,7 @@
     const ix = []; for (const h of hubs) ix.push(h.p[0], h.p[1], h.p[2], 0.85, 0.95, 1, 0.95, 1.6 + h.tier * 0.9, rnd());
     M.dcRouters = mesh(P_POINT, POINT, ix, gl.POINTS);
   }
-  const ODC_BASE = "https://onlydatacenters.tenshisystems.com/", ODC_RAW = "https://raw.githubusercontent.com/jcali0351/onlydatacenters/main/data/site/";
+  const ODC_BASE = "https://odcmatrix.com/", ODC_RAW = "https://raw.githubusercontent.com/jcali0351/onlydatacenters/main/data/site/";
   let ODC = null, DCBB = null;
   // ?dc: the backbone routed along real railways and roads, and the undersea cable routes (tools/dc_backbone.py)
   if (DCMODE) fetch("../data/globe/dc-backbone.json").then((r) => (r.ok ? r.json() : Promise.reject())).then((b) => { DCBB = b; if (ODC) setDCs(ODC); }).catch(() => {});
@@ -770,7 +770,7 @@
     const c = {}; p.cols.forEach((k, i) => (c[k] = i));
     ODC = p.rows.map((r) => [r[c.lon], r[c.lat], r[c.name], r[c.operator], pg.site[r[c.id]] || "site.html?id=" + encodeURIComponent(r[c.id]), r[c.power_mw] || 0, r[c.flags].includes("a")]);
     setDCs(ODC);
-    L.net.status("static", `${ODC.length.toLocaleString("en-US")} data centres · Only Data Centers (OpenStreetMap, Epoch AI)`);
+    L.net.status("static", `${ODC.length.toLocaleString("en-US")} data centres · ODC Matrix (OpenStreetMap, Epoch AI)`);
   }).catch(() => {});
 
   let reveal = 0, world = null;
@@ -2144,7 +2144,7 @@
       const op = o.op, OPS = { Google: "Google data centers", Microsoft: "Microsoft Azure", Meta: "Meta Platforms", NTT: "NTT Data", QTS: "QTS Realty Trust", Lumen: "Lumen Technologies", Cogent: "Cogent Communications", Colt: "Colt Technology Services", Vantage: "Vantage Data Centers", STACK: "STACK Infrastructure" };
       const [t, ow] = await Promise.all([typical("dc", undefined, o.title + "|" + o.p.map((v) => v.toFixed(3)).join()), op ? wikiFind([OPS[op], op, op + " Data Centers"], /data cent|cloud|colocation|telecom|internet|network|technolog|computing|hosting|server/i) : null]);
       if (op) facts.push(["Run by", op]); if (o.mw) facts.push([o.kind === "AI campus" ? "Planned power" : "Power", o.mw >= 1000 ? (o.mw / 1000).toFixed(2) + " GW" : o.mw + " MW"]);
-      if (o.odc) links.unshift(["Its page on Only Data Centers", o.odc]); if (ow) links.push([`About ${RES(ow.title)} on Wikipedia`, ow.url]);
+      if (o.odc) links.unshift(["Its page on ODC Matrix", o.odc]); if (ow) links.push([`About ${RES(ow.title)} on Wikipedia`, ow.url]);
       return { photo: t.photo, wiki: t.wiki, facts, links };
     }
     // places: only a page that reads like the right kind of place counts, so a namesake town never stands in
@@ -2495,9 +2495,9 @@
   function dcTour() {
     const out = [], fmw = (v) => (v >= 1000 ? (v / 1000).toFixed(2) + " GW" : Math.round(v) + " MW");
     const add = (k, title, text, at, o = {}) => out.push({ k, title, text, at, dist: o.dist || 2.2, dur: o.dur || 8, link: o.link, mark: o.mark === false ? null : () => { const a = at(); return a ? ll(a[0], a[1]) : null; } });
-    if (!ODC) { add("Only Data Centers", "Every data center on Earth", "Loading the catalogue…", () => [cam.lon, 25], { dist: 3.4, mark: false }); return out; }
+    if (!ODC) { add("ODC Matrix", "Every data center on Earth", "Loading the catalogue…", () => [cam.lon, 25], { dist: 3.4, mark: false }); return out; }
     const ai = ODC.filter((d) => d[6] && d[5]).sort((a, b) => b[5] - a[5]);
-    add("Only Data Centers · live globe", `${ODC.length.toLocaleString("en-US")} data centers on Earth`, `Light blue points are data centers; the deep electric-blue ones are the ${ai.length} largest AI campuses, sized by power. The moving lights simulate internet traffic: blue along long-haul fibre routes that follow real railways and highways between internet exchanges, out to data centres and to where people live; violet along the undersea cables (mapped ones from OpenStreetMap, major systems drawn approximately from their landing points). Drag to spin, tap any point for its page.`,
+    add("ODC Matrix · live globe", `${ODC.length.toLocaleString("en-US")} data centers on Earth`, `Light blue points are data centers; the deep electric-blue ones are the ${ai.length} largest AI campuses, sized by power. The moving lights simulate internet traffic: blue along long-haul fibre routes that follow real railways and highways between internet exchanges, out to data centres and to where people live; violet along the undersea cables (mapped ones from OpenStreetMap, major systems drawn approximately from their landing points). Drag to spin, tap any point for its page.`,
       () => [-40, 30], { dist: 3.3, dur: 9, mark: false, link: ["Explore the map →", ODC_BASE + "map.html"] });
     for (const d of ai.slice(0, 8)) add(`AI campus · ${d[3] || "owner undisclosed"}`, d[2], `${fmw(d[5])} of power when finished: about as much as ${Math.round(d[5] * 1000 / 1.23 / 1000) * 1000 >= 1000 ? (Math.round(d[5] * 1000 / 1.23 / 1000) * 1000).toLocaleString("en-US") : "thousands of"} U.S. homes use on average.`,
       () => [d[0], d[1]], { dist: 1.7, link: ["Open its page →", ODC_BASE + d[4]] });

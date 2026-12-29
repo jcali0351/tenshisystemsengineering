@@ -62,7 +62,7 @@ __DOMAIN__ {
 	header @pulse_embed {
 		-X-Frame-Options
 		-Content-Security-Policy-Report-Only
-		Content-Security-Policy "frame-ancestors 'self' https://onlydatacenters.tenshisystems.com"
+		Content-Security-Policy "frame-ancestors 'self' https://onlydatacenters.tenshisystems.com https://odcmatrix.com"
 		defer
 	}
 
