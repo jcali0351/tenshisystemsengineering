@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-29T21:08:31.836Z",
+  "updatedAt": "2026-12-30T01:54:12.704Z",
   "delayed": true,
   "quotes": [
     {
@@ -9,7 +9,7 @@
       "price": 7393.4,
       "change": 44.24,
       "pct": 0.6,
-      "time": "2026-12-29T21:08:29.000Z",
+      "time": "2026-12-29T21:36:57.000Z",
       "source": "Yahoo Finance"
     },
     {
@@ -19,7 +19,7 @@
       "price": 24936.33,
       "change": -80.95,
       "pct": -0.32,
-      "time": "2026-12-29T21:08:28.000Z",
+      "time": "2026-12-29T22:15:59.000Z",
       "source": "Yahoo Finance"
     },
     {
@@ -119,17 +119,17 @@
       "price": 78.98,
       "change": 0.9,
       "pct": 1.15,
-      "time": "2026-12-29T20:59:59.000Z",
+      "time": "2026-12-29T21:02:34.000Z",
       "source": "Yahoo Finance"
     },
     {
       "name": "Unity",
       "code": "U",
       "kind": "stock",
-      "price": 53.53,
-      "change": -0.6,
-      "pct": -1.11,
-      "time": "2026-12-29T20:59:55.000Z",
+      "price": 53.56,
+      "change": -0.57,
+      "pct": -1.05,
+      "time": "2026-12-29T21:00:02.000Z",
       "source": "Yahoo Finance"
     }
   ]
