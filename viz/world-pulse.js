@@ -16,6 +16,12 @@
   if (EMBED) { document.body.classList.add("embed"); $("#panel").open = false; }
   const DCMODE = QS.has("dc");                                       // ?dc: the data centre globe for odcmatrix.com (ODC Matrix, once Only Data Centers)
   if (DCMODE) document.body.classList.add("dcmode");
+  // The page around the data centre globe says where its own column starts, so the info panel lines up with it.
+  if (DCMODE) addEventListener("message", (e) => {
+    if (e.source !== parent || !e.data || e.data.type !== "odc-align") return;
+    const x = Number(e.data.left);
+    if (x >= 0 && x < innerWidth / 2) document.body.style.setProperty("--dock-left", x + "px");
+  });
   const SMALL = Math.min(innerWidth, innerHeight) < 620;
   if (SMALL) $("#panel").open = false;
   // Fewer particles on phones and on machines with little memory or few cores, so the frame rate holds.

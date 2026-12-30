@@ -384,12 +384,16 @@
   #ts-reticle::before { left:12px; top:0; width:1.5px; height:26px; }
   #ts-reticle::after { top:12px; left:0; height:1.5px; width:26px; }
   /* the data centre globe on Only Data Centers (?dc) uses its electric blue, not violet */
-  body.dcmode { --violet:#4d9bff; --pink:#4d9bff; }
+  body.dcmode { --violet:#4d9bff; --pink:#4d9bff; --ink:#eef6ff; --mute:#a9bfd6; --line:rgba(119,193,255,.26); --glass:rgba(7,23,41,.84); }
+  body.embed.dcmode #dock { left:var(--dock-left,12px); }   /* odcmatrix.com sends its logo's left edge (world-pulse.js, "odc-align") */
+  @media (max-width:699px) { body.embed.dcmode #dock { right:var(--dock-left,12px); } }
   body.dcmode #cap .ca, body.dcmode #tourBtn, body.dcmode #cta { background:#0068e8; box-shadow:0 0 18px rgba(0,104,232,.55); }
   body.dcmode .layer:hover, body.dcmode .sk-r li.on, body.dcmode .sk-r li:hover { background:rgba(77,155,255,.14); }
 </style>
 </head>
 <body>
+<script>/* before anything is drawn: an embedded globe never shows the full page's menus while it loads */
+(function (q, c) { if (/[?&]embed/.test(q)) c.add("embed"); if (/[?&]dc(?:[&=]|$)/.test(q)) c.add("dcmode"); })(location.search, document.body.classList);</script>
 <canvas id="gl" aria-label="Rotating 3D globe showing live aircraft, ships, trains, weather, wind, temperature, earthquakes, internet cables, data centres, power stations and markets"></canvas>
 <div id="labels"></div>
 <div id="ts-reticle" aria-hidden="true"></div>
@@ -457,6 +461,6 @@
 <section id="board" class="glass" hidden aria-label="Markets today"></section>
 <div id="ticker"><div id="tape" class="mono"></div></div>
 <div id="msg"></div>
-<script src="world-pulse.js?v=20261229a"></script>
+<script src="world-pulse.js?v=20261230a"></script>
 </body>
 </html>
